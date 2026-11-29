@@ -1,0 +1,22 @@
+; -- metadata --
+_module = "watch_module"
+
+; Input for sdk/src/logos_sdk/testing/generated/watch_module_*: a plain-kit
+; consumer of `meter_module` (spec/mirrors/IFC/3.9.1.module.cddl), proven
+; against the consumer stand-in (logos_sdk/testing/standin; SDK-2a, I181). `probe` drives
+; the kit by `op` (watch_impl.nim lists them); `code` is the kit's outcome,
+; `value` and `note` what the op reads.
+
+watch.probe_request = {
+  op: uint32,
+  route: uint32,
+  slot: uint32,
+  channel: uint32,
+  value: uint64,
+}
+
+watch.probe_response = {
+  code: uint32,
+  value: uint64,
+  note: tstr .size (0..512),
+}

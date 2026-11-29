@@ -1,0 +1,36 @@
+# The layer map of tools/lint/layers.py for logos-sdk-nim (option (c) root layout).
+
+strict = true
+scanned = ["logos_sdk", "logos_sdk.nim", "lcn_gen.nim", "tests", "tools"]
+search_paths = [""]
+required_layers = ["sdk_base", "sdk_binding", "sdk_testing", "sdk_tests"]
+
+kit_facade = [
+  "logos_sdk/kit.nim",
+  "logos_sdk/codegen/invokert.nim",
+  "logos_sdk/codegen/consumert.nim",
+]
+kit_forbidden = [
+  "logos_sdk/kit/rcclient.nim",
+  "logos_sdk/kit/rc_types.nim",
+]
+confined_facade = ["logos_sdk/confined.nim"]
+
+testing_importers = [
+  "tools/regen_sdk.nim",
+  "tools/check_installs.nim",
+]
+
+[layers]
+sdk_base = ["logos_sdk/"]
+sdk_binding = [
+  "logos_sdk.nim",
+  "logos_sdk/kit.nim",
+  "logos_sdk/confined.nim",
+  "logos_sdk/codegen/",
+  "logos_sdk/contracts/",
+  "logos_sdk/kit/",
+  "lcn_gen.nim",
+]
+sdk_testing = ["logos_sdk/testing/"]
+sdk_tests = ["tests/"]

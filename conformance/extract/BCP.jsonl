@@ -1,0 +1,3 @@
+{"spec": "spec-module-system-bcp.md", "rev": "6cac8335af8cea0e5d4e2f9ccb2e584c5b27a7c2", "extract": "core"}
+{"id": "BCP-0063", "kind": "kw", "section": "§5.5", "heading": "5.5 Rules For Additional Profiles", "line": 425, "fingerprint": "a458f2a89dcd978e96c88a7b3accb078", "text": "Unknown or unsupported profile identifiers MUST fail the dependent operation unless the owning specification explicitly permits the identifier to be ignored."}
+{"id": "BCP-0104", "kind": "kw", "section": "§5.5", "heading": "5.5 Rules For Additional Profiles", "line": 425, "fingerprint": "9394efd3a4ac849e80be61f79c41cb12", "text": "An implementation or deployment MUST NOT define a profile, permission, format, or other identifier with that prefix."}

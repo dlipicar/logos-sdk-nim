@@ -1,0 +1,16 @@
+; -- metadata --
+_module = "sensor_module"
+_implements = [
+  h'6abd62efd7835d78114f988733977d9d766c9cce56aef7e8b117c45b2955fc22',
+]
+
+sensor.control.settings = {
+  kind: "sensor",
+  limit: metrics_types.counter,
+}
+
+sensor.control.configure_request = {
+  settings: sensor.control.settings,
+}
+
+sensor.control.configure_response = {}

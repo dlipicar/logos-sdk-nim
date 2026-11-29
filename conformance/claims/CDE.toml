@@ -1,0 +1,13 @@
+# Claim status of each section of spec-cdcddle.md.
+# The longest matching section key wins (§4 covers §4.1 and §4/Unnumbered); `default` covers the rest.
+#   claimed               every requirement unit in it needs a test tagged [CDE-NNNN]
+#   deferred:tier-N       not built yet; N is the tier in docs/SPEC-STATUS.md
+#   deferred:tier-4b      Tier 4b is closed (DECISIONS I97); no unit may carry this status
+#   informative           no requirements to test
+#   out-of-scope:<why>    normative, but not this repository's to implement
+
+default = "claimed"
+
+[sections]
+"References" = "informative"
+"Copyright" = "informative"

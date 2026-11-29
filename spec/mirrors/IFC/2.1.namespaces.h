@@ -1,0 +1,4 @@
+#define LOGOS_PRIMARY_NAMESPACE_storage_module "storage"
+#define LOGOS_IMPLEMENTS_storage_module_INDEX0 "metrics_provider"
+#define LOGOS_INTERFACE_NAMESPACE_metrics_provider "metrics_provider"
+#define LOGOS_SUPPORTING_NAMESPACE_storage_types "storage_types"

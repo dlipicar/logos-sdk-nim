@@ -1,0 +1,5 @@
+# [DECISIONS G672] The units every package tests for its own names, whichever package claims them. Each
+# package's gate requires a runnable case of each in its own tree, and the daemon's implementation gate
+# requires them in all three trees. It is the SDK's, the lowest package's, so every package's run reads
+# it (through --sdk-root above the SDK) and none can drop its own case with its own entry.
+units = ["BCP-0104"]

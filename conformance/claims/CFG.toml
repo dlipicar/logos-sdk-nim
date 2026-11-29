@@ -1,0 +1,21 @@
+# Claim status of each section of spec-module-configuration.md, for the SDK (`logos_sdk/`).
+# The spec's ledger and its main claims file are core's (conformance/). Each unit is claimed by the
+# package that implements its rule (restructure-in-place row 35, step R9). This file holds the units
+# the SDK implements, `claimed`, and a default that points to core, the ledger's owner, and nothing
+# else (DECISIONS G674): who answers any other unit is read from core's file, which names the SDK for
+# each unit claimed here. `spectrace owners` checks that the two files agree and that each claimed
+# unit's evidence is in the SDK's tree; tools/restructure/claim_split.tsv records the split.
+# The SDK's gate reads the lines of the units it claims or cites from its extract of core's ledger,
+# ../extract/CFG.jsonl (DECISIONS G671); core's gate checks the extract and this file's names.
+
+default = "out-of-scope:core"
+
+[units]
+# The units sdk implements (R9).
+"CFG-0068" = "claimed"
+"CFG-0069" = "claimed"
+"CFG-0070" = "claimed"
+"CFG-0071" = "claimed"
+"CFG-0096" = "claimed"
+"CFG-0097" = "claimed"
+"CFG-0098" = "claimed"

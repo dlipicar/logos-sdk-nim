@@ -1,0 +1,8 @@
+storage.upload_url_request = {
+    session: tstr,
+    url: tstr,
+    chunk_size: uint64,
+}
+storage.upload_url_response = {
+    cid: tstr,
+}

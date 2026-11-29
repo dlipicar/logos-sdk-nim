@@ -1,0 +1,5 @@
+storage.upload_progress_event = {
+    session: tstr,
+    bytes_sent: uint64,
+    bytes_total: uint64,
+}

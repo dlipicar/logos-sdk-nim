@@ -1,0 +1,799 @@
+# Spec blocks copied verbatim into spec/mirrors/. Code and tests read the copies,
+# never hand-typed text. `spectrace mirror` fails when a copy no longer equals its
+# block in the pinned spec; `spectrace mirror --write` refreshes them.
+#
+# A block is named by spec file, section key and the ordinal among blocks of the
+# same fence language in that section, so line shifts elsewhere do not matter.
+# `package` says which package consumes the mirror: `sdk` or `core`.
+# ordinal = 0 joins every block of that language in the section, in order.
+
+# cdCDDLe ---------------------------------------------------------------------
+
+[[mirror]]
+out = "CDE/schema-as-data.cddl"
+package = "sdk"
+file = "spec-cdcddle.md"
+section = "§8"
+ordinal = 0
+
+[[mirror]]
+out = "CDE/vector.cddl"
+package = "sdk"
+file = "spec-cdcddle.md"
+section = "§12"
+
+[[mirror]]
+out = "CDE/app-a.input.cddl"
+package = "sdk"
+file = "spec-cdcddle.md"
+section = "App A"
+
+[[mirror]]
+out = "CDE/app-a.schema.diag"
+package = "sdk"
+file = "spec-cdcddle.md"
+section = "App A"
+lang = "cbor-diag"
+
+[[mirror]]
+out = "CDE/app-a.cbor.hex"
+package = "sdk"
+file = "spec-cdcddle.md"
+section = "App A"
+lang = "text"
+
+# HASH ------------------------------------------------------------------------
+
+[[mirror]]
+out = "HSH/5.domain-tags.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§5"
+lang = "table"
+
+[[mirror]]
+out = "HSH/7.5.domain-payloads.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.5"
+lang = "table"
+
+[[mirror]]
+out = "HSH/7.2.schema-domains.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.2"
+lang = "table"
+
+[[mirror]]
+out = "HSH/5.node-kind.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§5"
+
+[[mirror]]
+out = "HSH/6.hash-input.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§6"
+
+[[mirror]]
+out = "HSH/7.domain-tag.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7"
+
+[[mirror]]
+out = "HSH/7.1.hash-input.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.1"
+
+[[mirror]]
+out = "HSH/7.2.schema-payloads.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.2"
+
+[[mirror]]
+out = "HSH/7.3.child-records.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.3"
+
+[[mirror]]
+out = "HSH/7.4.value-payloads.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.4"
+ordinal = 0
+
+[[mirror]]
+out = "HSH/7.5.domain-payloads.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.5"
+
+[[mirror]]
+out = "HSH/7.6.verified-view.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "§7.6"
+ordinal = 0
+
+[[mirror]]
+out = "HSH/app-a.hash-input.hex"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App A"
+lang = "text"
+ordinal = 1
+
+[[mirror]]
+out = "HSH/app-a.root.hex"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App A"
+lang = "text"
+ordinal = 2
+
+# COMMITMENT ------------------------------------------------------------------
+
+[[mirror]]
+out = "CMT/4.structural-node.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "§4"
+
+[[mirror]]
+out = "CMT/9.revision.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "§9"
+
+[[mirror]]
+out = "CMT/9.1.schema-objects.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "§9.1"
+ordinal = 0
+
+[[mirror]]
+out = "CMT/9.2.schema-payloads.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "§9.2"
+
+[[mirror]]
+out = "CMT/9.3.value-objects.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "§9.3"
+
+[[mirror]]
+out = "CMT/9.4.semantic-path.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "§9.4"
+
+[[mirror]]
+out = "CMT/app-a.input.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App A"
+
+[[mirror]]
+out = "CMT/app-a.schema.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App A"
+lang = "cbor-diag"
+
+[[mirror]]
+out = "CMT/app-b.input.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+
+[[mirror]]
+out = "CMT/app-b.schema.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+lang = "cbor-diag"
+ordinal = 1
+
+[[mirror]]
+out = "CMT/app-b.ok-schema-path.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+lang = "cbor-diag"
+ordinal = 2
+
+[[mirror]]
+out = "CMT/app-b.value.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+lang = "cbor-diag"
+ordinal = 3
+
+[[mirror]]
+out = "CMT/app-b.value-tree.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+lang = "cbor-diag"
+ordinal = 4
+
+[[mirror]]
+out = "CMT/app-b.root-path.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+lang = "cbor-diag"
+ordinal = 5
+
+[[mirror]]
+out = "CMT/app-b.ok-path.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B"
+lang = "cbor-diag"
+ordinal = 6
+
+# INTERFACE -------------------------------------------------------------------
+
+[[mirror]]
+out = "IFC/1.3.prelude.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.3"
+
+[[mirror]]
+out = "IFC/5.1.common-schema.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§5.1"
+
+[[mirror]]
+out = "IFC/5.2.logos_types.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§5.2"
+lang = "c"
+
+[[mirror]]
+out = "IFC/3.9.1.module.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.1"
+
+[[mirror]]
+out = "IFC/3.9.1.module.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.1"
+lang = "c"
+
+[[mirror]]
+out = "IFC/3.9.2.module.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.2"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/3.9.2.interface.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.2"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/3.9.2.supporting.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.2"
+ordinal = 3
+
+[[mirror]]
+out = "IFC/3.9.2.module.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.2"
+lang = "c"
+
+[[mirror]]
+out = "IFC/3.9.3.module.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.3"
+
+[[mirror]]
+out = "IFC/3.9.3.module.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.3"
+lang = "c"
+
+[[mirror]]
+out = "IFC/3.9.5.rejection.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.9.5"
+lang = "c"
+
+[[mirror]]
+out = "IFC/1.2.module-metadata.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.2"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/1.2.interface-metadata.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.2"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/1.4.exists.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.4"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/1.5.events.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.5"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/1.6.types.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.6"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/1.8.interface.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.8"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/1.8.module.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.8"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.1.namespaces.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.1"
+lang = "c"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.1.dotted-namespace.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.1"
+lang = "c"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.2.constrained.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.2"
+lang = "c"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.2.exact-bstr.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.2"
+lang = "c"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.3.space_info.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.3.space_info.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+lang = "c"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.3.peer_info.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.3.peer_info.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+lang = "c"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.3.empty.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+lang = "c"
+ordinal = 3
+
+[[mirror]]
+out = "IFC/2.3.value.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+ordinal = 3
+
+[[mirror]]
+out = "IFC/2.3.value.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+lang = "c"
+ordinal = 4
+
+[[mirror]]
+out = "IFC/2.3.entry.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+ordinal = 5
+
+[[mirror]]
+out = "IFC/2.3.record.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+ordinal = 6
+
+[[mirror]]
+out = "IFC/2.3.entry-literals.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.3"
+lang = "c"
+ordinal = 5
+
+[[mirror]]
+out = "IFC/2.4.resolve.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.4.exists.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.4.exists.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+lang = "c"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.4.resolve.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+lang = "c"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.4.space.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+ordinal = 3
+
+[[mirror]]
+out = "IFC/2.4.space.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+lang = "c"
+ordinal = 3
+
+[[mirror]]
+out = "IFC/2.4.upload_url.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+ordinal = 4
+
+[[mirror]]
+out = "IFC/2.4.upload_url.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.4"
+lang = "c"
+ordinal = 4
+
+[[mirror]]
+out = "IFC/2.6.symbols.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.6"
+lang = "c"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.6.call-surface.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.6"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/3.3.upload_url.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.3"
+lang = "c"
+ordinal = 3
+
+[[mirror]]
+out = "IFC/3.3.upload_url.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.3"
+
+[[mirror]]
+out = "IFC/3.4.space_info.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.4"
+lang = "c"
+
+[[mirror]]
+out = "IFC/3.4.space_info.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.4"
+
+[[mirror]]
+out = "IFC/3.6.event.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.6"
+lang = "c"
+
+[[mirror]]
+out = "IFC/3.6.event.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§3.6"
+
+[[mirror]]
+out = "IFC/2.5.event.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.5"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.5.event.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.5"
+lang = "c"
+ordinal = 1
+
+# Tier 3: TRANSPORT envelope, PM manifest -------------------------------------
+
+[[mirror]]
+out = "HSH/app-b4.a.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+ordinal = 1
+
+[[mirror]]
+out = "HSH/app-b4.c.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+ordinal = 2
+
+[[mirror]]
+out = "HSH/app-b4.types.cddl"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+ordinal = 3
+
+[[mirror]]
+out = "HSH/app-b4.value.diag"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+lang = "cbor-diag"
+ordinal = 1
+
+[[mirror]]
+out = "HSH/app-b4.documents.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+lang = "table"
+ordinal = 1
+
+[[mirror]]
+out = "HSH/app-b4.payloads.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+lang = "table"
+ordinal = 2
+
+[[mirror]]
+out = "HSH/app-b4.views.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+lang = "table"
+ordinal = 3
+
+[[mirror]]
+out = "HSH/app-b4.negative.md"
+package = "sdk"
+file = "spec-module-hash-profile.md"
+section = "App B.4"
+lang = "table"
+ordinal = 4
+
+# COMMITMENT App B.1: local reference chain (spec 6a4dfa28) --------------------
+
+[[mirror]]
+out = "CMT/app-b1.input.cddl"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B.1"
+
+[[mirror]]
+out = "CMT/app-b1.value-tree.diag"
+package = "sdk"
+file = "spec-module-commitment-model.md"
+section = "App B.1"
+lang = "cbor-diag"
+
+[[mirror]]
+out = "IFC/1.2.1.sensitive.cddl"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§1.2.1"
+
+[[mirror]]
+out = "IFC/2.linkage.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2"
+lang = "c"
+ordinal = 1
+
+[[mirror]]
+out = "IFC/2.revision-check.h"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2"
+lang = "c"
+ordinal = 2
+
+[[mirror]]
+out = "IFC/2.1.keywords.txt"
+package = "sdk"
+file = "spec-module-interface.md"
+section = "§2.1"
+lang = "text"
+
+# RUNTIME and CONFIG --------------------------------------------------------------
+
+[[mirror]]
+out = "RNT/9.2.runtime-types.cddl"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "§9.2"
+
+[[mirror]]
+out = "RNT/9.3.runtime-control.cddl"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "§9.3.2"
+
+# RUNTIME §9.3.7: remote enrollment, new at 6cac8335 (re-pin P4a).
+[[mirror]]
+out = "RNT/9.3.7.runtime-enrollment.cddl"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "§9.3.7"
+
+# RUNTIME App B: the Runtime Control record examples, each decoded by
+# tests/test_rc_schema.nim (re-pin P4a; RUN-1203 to RUN-1206, RUN-1208).
+[[mirror]]
+out = "RNT/app-b.1.runtime-endpoint.edn"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "App B.1"
+lang = "text"
+
+[[mirror]]
+out = "RNT/app-b.2.provider-address.edn"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "App B.2"
+lang = "text"
+
+[[mirror]]
+out = "RNT/app-b.3.local-module-record.edn"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "App B.3"
+lang = "text"
+
+[[mirror]]
+out = "RNT/app-b.4.facade-module-record.edn"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "App B.4"
+lang = "text"
+
+[[mirror]]
+out = "RNT/app-b.5.facade-route.edn"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "App B.5"
+lang = "text"
+
+[[mirror]]
+out = "RNT/13.host-handle.h"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "§13"
+lang = "c"
+
+[[mirror]]
+out = "RNT/13.3.host-api.h"
+package = "sdk"
+file = "spec-module-runtime.md"
+section = "§13.3"
+lang = "c"
+
+[[mirror]]
+out = "CFG/9.configuration-types.cddl"
+package = "sdk"
+file = "spec-module-configuration.md"
+section = "§9"
+
+# CAPABILITY AUTHORITY ------------------------------------------------------------

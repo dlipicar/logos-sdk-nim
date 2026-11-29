@@ -1,0 +1,16 @@
+# Claim status of each section of spec-module-system-bcp.md, for the SDK (`logos_sdk/`;
+# stepW2-X-plan §4.2, X0.4; DECISIONS G461). The spec's ledger and its main claims file are core's
+# (conformance/). Each unit is claimed by the package that implements its rule: this file claims the
+# one the SDK holds, BCP-0104 (every package keeps its own `logos.` names, and the SDK, the lowest
+# package, is its one claimant), and its default points to core, the ledger's owner, and nothing else
+# (DECISIONS G674): who answers any other unit is read from core's file, which names the SDK for
+# BCP-0104. `spectrace owners` checks that the files agree and that each claimed unit's evidence is in
+# its owner's tree.
+# The SDK's gate reads the lines of the units it claims or cites from its extract of core's ledger,
+# ../extract/BCP.jsonl (DECISIONS G671); core's gate checks the extract and this file's names.
+
+default = "out-of-scope:core"
+
+[units]
+# The SDK's unit: its case is tests/test_logos_names.nim.
+"BCP-0104" = "claimed"
