@@ -1003,7 +1003,7 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
       )
     )
     check control.exitCode != 0
-    check "logos_sdk/base/hostsignals" in control.output
+    check "logos_sdk/base/hostsignals" in control.output.replace('\\', '/')
     let lib = buildKitLibraryIn(
       KitTree(
         sources: @[fixtures],
