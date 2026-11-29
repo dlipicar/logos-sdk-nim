@@ -122,7 +122,7 @@ function Assert-NimPin {
   if ($have -notmatch "^Nim Compiler Version $([regex]::Escape($NimVersion)) ") {
     throw "the Nim on PATH is '$have', not $NimVersion"
   }
-  Write-Host "Nim on PATH matches $NimVersion: $have"
+  Write-Host "Nim on PATH matches ${NimVersion}: $have"
 }
 
 function Step-Setup {
