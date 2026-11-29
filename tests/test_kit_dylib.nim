@@ -16,14 +16,16 @@
 
 import std/[compilesettings, dynlib, json, os, osproc, streams, strutils, typedthreads]
 import unittest2
-import logos_sdk/base/perthread
-import logos_sdk/iface/[accept, provider]
-from logos_sdk/kit/rc_types import LogosNSModuleConfigurationConfigurationInput, encode
+import logos_sdk_common/base/perthread
+import logos_sdk_common/iface/[accept, provider]
+from logos_sdk_common/contracts/rc_types import
+  LogosNSModuleConfigurationConfigurationInput, encode
 import
-  logos_sdk/testing/
-    [bypath, fakeprovider, kitbuild, kitruntime, specdata, testroute, tunerconfig],
+  logos_sdk_common/testing/
+    [bypath, fakeprovider, kitruntime, specdata, testroute, tunerconfig],
+  logos_sdk/testing/kitbuild,
   ./support/typedharness
-import logos_sdk/testing/testdirs
+import logos_sdk_common/testing/testdirs
 import
   logos_sdk/testing/generated/
     [ledger_module_types, meter_module_types, sensor_module_types, tuner_module_types]
@@ -394,12 +396,12 @@ suite "ifc.kit: kit modules as shared libraries (INTERFACE §2.6, §2.8) [IMPL]"
 
   test "[DECISIONS G341] a library linked with its kit's export list exports its ABI and nothing else":
     for (lib, name, module, dir) in [
-      (meter, "kitmeter", "meter_module", generatedDir),
-      (sensor, "kitsensor", "sensor_module", generatedDir),
-      (shapes, "kitshapes", "shapes_module", generatedDir),
-      (tuner, "kittuner", "tuner_module", generatedDir),
+      (meter, "kitmeter", "meter_module", kitGeneratedDir),
+      (sensor, "kitsensor", "sensor_module", kitGeneratedDir),
+      (shapes, "kitshapes", "shapes_module", kitGeneratedDir),
+      (tuner, "kittuner", "tuner_module", kitGeneratedDir),
       (sensorConfined, "kitsensorc", "sensor_module", sdkGeneratedDir / "confined"),
-      (ledger, "kitledger", "ledger_module", generatedDir),
+      (ledger, "kitledger", "ledger_module", kitGeneratedDir),
       (metricsOnly, "kitmetricsonly", "metrics_only_module", sdkGeneratedDir),
     ]:
       checkpoint name
@@ -970,9 +972,9 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
     # the SDK's own repository `sdkSrcDir` is that root, so only these are copied.
     let installed = getTempDir() / ("lcn-kit-installed-" & $getCurrentProcessId())
     removeDir(installed)
-    copyDir(sdkSrcDir / "logos_sdk", installed / "logos_sdk")
+    copyDir(kitSrcDir / "logos_sdk", installed / "logos_sdk")
     for top in ["logos_sdk.nim", "lcn_gen.nim"]:
-      copyFile(sdkSrcDir / top, installed / top)
+      copyFile(kitSrcDir / top, installed / top)
     defer:
       removeDir(installed)
     let
@@ -986,7 +988,7 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
     require not treeSetsPaths(source)
     check hostPathArgs(source).len > 0
     # In the repository the root config.nims sets the paths, so kitbuild adds none.
-    check hostPathArgs(fixtureDir / "fetch_fake_impl.nim").len == 0
+    check hostPathArgs(kitFixtureDir / "fetch_fake_impl.nim").len == 0
     let control = execCmdEx(
       quoteShellCommand(
         [
@@ -995,7 +997,7 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
           "--hints:off",
           "--app:lib",
           "-d:noSignalHandler",
-          "--import:logos_sdk/base/hostsignals",
+          "--import:logos_sdk_common/base/hostsignals",
           "--nimcache:" & installed / "nimcache-control",
           "-o:" & installed / "libcontrol",
           source,
@@ -1003,7 +1005,7 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
       )
     )
     check control.exitCode != 0
-    check "logos_sdk/base/hostsignals" in control.output.replace('\\', '/')
+    check "logos_sdk_common/base/hostsignals" in control.output.replace('\\', '/')
     let lib = buildKitLibraryIn(
       KitTree(
         sources: @[fixtures],

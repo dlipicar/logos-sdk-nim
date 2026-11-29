@@ -6,16 +6,17 @@
 
 import std/[algorithm, os, osproc, sequtils, strutils, typedthreads]
 import unittest2
-import logos_sdk/cbor
-import logos_sdk/iface/[accept, cmap, provider]
+import logos_sdk_common/cbor
+import logos_sdk_common/iface/[accept, cmap, provider]
 from logos_sdk/codegen/callrt import
   arenaBlocks, failArenaAllocation, CallArena, text, release
 from logos_sdk/codegen/common_mirrors import
   commonMirrorLayout, logos_invalid_params_reason_t, cIn_logos_invalid_params_reason_t,
   cOut_logos_invalid_params_reason_t
-from logos_sdk/codegen/sdkroot import SdkImportRoot
-import logos_sdk/testing/[kitruntime, specdata, tunerconfig], ./support/typedharness
-import logos_sdk/testing/testdirs
+from logos_sdk_common/codegen/sdkroot import SdkImportRoot
+import
+  logos_sdk_common/testing/[kitruntime, specdata, tunerconfig], ./support/typedharness
+import logos_sdk_common/testing/testdirs
 import logos_sdk/testing/generated/meter_module_kit
 from logos_sdk/testing/generated/sensor_module_kit import sensorModuleLayout
 from logos_sdk/testing/generated/shapes_module_kit import shapesModuleLayout
@@ -25,7 +26,7 @@ import
   logos_sdk/testing/fixtures/
     [meter_impl, sensor_impl, shapes_impl, tuner_impl, beacon_impl],
   ./kit/[quiet_impl, metrics_only_impl, gauge_impl, tally_impl, idle_impl]
-import logos_sdk/pins
+import logos_sdk_common/pins
 from logos_sdk/codegen/kitgen import
   KitConfiguration, KitOptions, configurationSet, kitModule, kitSymbols
 

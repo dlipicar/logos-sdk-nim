@@ -1,8 +1,7 @@
 {
-  description = "logos-sdk-nim: Logos Core's layer 1, its generators and the module kit, in Nim";
+  description = "logos-sdk-nim: Logos Core's Nim module kit, typed call helpers, and lcn-gen";
 
   inputs = {
-    # The monorepo's pins at the lift, carried over as they were.
     nixpkgs.url = "github:NixOS/nixpkgs/cd648d6ea62bc0ffba91e61fcfe5e33c1e2004b1";
     # Only for nph 0.7.0 (release-25.11 has 0.6.1, which formats differently).
     nixpkgs-nph.url = "github:NixOS/nixpkgs/f4a03c008967841f2a0b3cb7c436fc6fc31671f6";
@@ -11,25 +10,24 @@
       url = "git+https://github.com/logos-co/logos-lips?ref=draft/logos-core-module-specs&rev=6cac8335af8cea0e5d4e2f9ccb2e584c5b27a7c2";
       flake = false;
     };
+    logos-sdk-common = {
+      url = "github:dlipicar/logos-sdk-common";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs-nph.follows = "nixpkgs-nph";
+      inputs.logos-lips.follows = "logos-lips";
+    };
   };
 
-  # [stepW2-X-plan §3.1, §5, §7; DECISIONS G462] Written at the lift by logos-core-nim's
-  # tools/extract/lift.py. nix/sdk.nix is the SDK's flake body, unchanged from the monorepo, called
-  # with this repository's tree, and its outputs are this flake's: core and the daemon take the SDK
-  # as an input and read the body's `lib`, `tree` and `testFiles` from it. This file adds what the
-  # monorepo's root flake did for the SDK: the mobile runners over its suites, CI's groups and the
-  # Android shell.
   outputs =
     {
       self,
       nixpkgs,
       nixpkgs-nph,
       logos-lips,
+      logos-sdk-common,
     }:
     let
       inherit (nixpkgs) lib;
-      # Every Nim derivation's source: the repository without its CI and flake files, so a change
-      # there rebuilds nothing.
       nimSources = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.difference ./. (
@@ -43,12 +41,11 @@
         );
       };
       sdk = import ./nix/sdk.nix {
-        inherit nixpkgs nixpkgs-nph logos-lips;
+        inherit nixpkgs logos-sdk-common;
         tree = {
           root = ./.;
           inherit nimSources;
           dir = ".";
-          # Option (c): the sources sit at the root, beside the tools (stepW2-X-plan §3.1).
           src = ".";
           srcPaths = [
             "logos_sdk"
@@ -57,13 +54,9 @@
           ];
           tests = "tests";
           nimble = "logos_sdk.nimble";
-          spec = "spec";
         };
       };
 
-      # The mobile runners over the SDK's suites, exported (planning's ruling; stepW2-X-plan §7).
-      # Android: x86_64 Linux hosts only, where the emulator has KVM. iOS: Apple silicon hosts with
-      # Xcode. Not part of `checks`.
       perSystem =
         system:
         let
@@ -72,6 +65,9 @@
             inherit (t) pkgs;
             lockFile = ./nimble.lock;
             hashesFile = ./nix/nimble-deps.json;
+            overrides = {
+              logos_sdk_common = logos-sdk-common;
+            };
           };
           nimDerivation = t.mkNimDerivation {
             inherit (t) nim;
@@ -134,11 +130,15 @@
           inherit system;
           package = "sdk";
           inherit (sdk) tree;
+          baseNimbles = [
+            (logos-sdk-common.tree.root + "/${logos-sdk-common.tree.nimble}")
+          ];
+          baseLocks = [
+            (logos-sdk-common.tree.root + "/nimble.lock")
+          ];
         }
       );
 
-      # CI's groups (nix/ci-layout.nix). Small: one shard each, with weights from
-      # tools/ci_weights.py (stepW2-X-plan §7); the counts match .github/workflows/ci.yml's.
       legacyPackages = sdk.lib.forAllSystems (
         system:
         sdk.lib.ciLayout {
@@ -158,7 +158,6 @@
         in
         sdk.devShells.${system}
         // lib.optionalAttrs (s.android != null) {
-          # adb, the emulator and the NDK, for working on a device by hand.
           android = s.pkgs.mkShell {
             packages = [
               s.nim

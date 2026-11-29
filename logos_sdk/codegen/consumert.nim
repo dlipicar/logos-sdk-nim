@@ -104,13 +104,13 @@
 
 import std/[atomics, locks]
 import results
-import ../abi/[checks, types]
-import ../iface/outcome
-import ../base/[testhooks, wipe]
+import logos_sdk_common/abi/[checks, types]
+import logos_sdk_common/iface/outcome
+import logos_sdk_common/base/[ptrset, testhooks, wipe]
 import ./[handover, kitrt]
 
 testHooksMarker("consumert")
-from ./nimrt import wipeTyped
+from logos_sdk_common/codegen/nimrt import wipeTyped
 
 export results, types, outcome, kitrt, handover
 
@@ -155,6 +155,9 @@ type
     onRouteEnd: RouteEndProc
     user: pointer
     endCode: Atomic[int32] ## 0 while the route is live
+    # Live-set borrow refcount and RouteSet ownership (End-list items 3 & 6).
+    refs: Atomic[int]
+    ownerSet: pointer ## under `regLock`: owning `RouteSet`, or nil
     # A confined kit's handle (G339): its callbacks are tasks for the module thread.
     dispatch: Dispatcher
     closing: bool ## under `stateLock`: release has begun
@@ -224,6 +227,8 @@ type
     onDone: pointer
     user: pointer
     marked: bool ## the response `_sensitive` marks (G276)
+    refs: Atomic[int] ## live-set borrow refcount (End-list items 3 & 6)
+    ownerSet: pointer ## under `regLock`: owning `RouteSet`, or nil
     dispatch: Dispatcher ## its handle's
     doneTask: TaskNode ## the completion, reserved
     status: StatusCopy
@@ -247,8 +252,13 @@ var
   keptLock: Lock
   kept: ptr BindingObj
     ## Registrations kept past a failed initialization, still reachable.
+  regLock: Lock
+  liveHandles: RawPtrSet
+  liveCalls: RawPtrSet
+  liveSubs: RawPtrSet
 
 initLock(keptLock)
+initLock(regLock)
 
 # The handler rule's per-thread record ---------------------------------------------
 
@@ -312,19 +322,51 @@ func refusedInEnd(): InvocationFailure =
     "an operation through the Runtime Control binding from its subscription-end callback (INTERFACE l.1480)",
   )
 
+proc freeHandle(h: RouteHandle) {.gcsafe, raises: [].}
+
+proc dropHandleRef(h: RouteHandle) =
+  if h.refs.fetchSub(1, moAcquireRelease) == 1:
+    freeHandle(h)
+
+proc dropCallRef(c: ptr CallObj) =
+  if c.refs.fetchSub(1, moAcquireRelease) == 1:
+    deallocShared(c)
+
 proc beginOperation*(h: RouteHandle): Result[void, InvocationFailure] =
   ## Admits one handle operation: refused on a thread where a handler or end
   ## callback of `h` runs, otherwise serialized with the handle's other
   ## operations. Pair with `endOperation`.
   if h.isNil:
     return err(failure(ecInvalidParams, "a null route handle"))
+  acquire(regLock)
+  let live = liveHandles.contains(h)
+  if live:
+    discard h.refs.fetchAdd(1, moRelaxed)
+  release(regLock)
+  if not live:
+    writeDiagnostic(
+      "[logos-sdk] misuse: operation on already-released or unknown RouteHandle"
+    )
+    return err(failure(ecInvalidParams, "route handle already released"))
   if insideCallback(h):
+    dropHandleRef(h)
     return err(refused("a route-handle operation"))
   acquire(h.opLock)
+  acquire(h.stateLock)
+  let closed = h.closing
+  release(h.stateLock)
+  if closed:
+    release(h.opLock)
+    dropHandleRef(h)
+    writeDiagnostic(
+      "[logos-sdk] misuse: operation on already-released or unknown RouteHandle"
+    )
+    return err(failure(ecInvalidParams, "route handle already released"))
   ok()
 
 proc endOperation*(h: RouteHandle) =
   release(h.opLock)
+  dropHandleRef(h)
 
 proc raw*(h: RouteHandle): ptr LogosRouteHandle =
   ## The binding's handle. An operation through it bypasses this module's
@@ -389,6 +431,9 @@ proc unlinkLocked(s: ptr SubObj) =
   s.linked = false
 
 proc freeSub(s: ptr SubObj) =
+  acquire(regLock)
+  discard liveSubs.remove(s)
+  release(regLock)
   if s.event != nil:
     deallocShared(cast[pointer](s.event))
   deallocShared(s)
@@ -419,6 +464,9 @@ proc markDead(s: ptr SubObj) =
   acquire(l[])
   s.dead = true
   release(l[])
+  acquire(regLock)
+  discard liveSubs.remove(s)
+  release(regLock)
 
 proc dropSub(s: ptr SubObj) =
   ## An external unsubscription returned OK, or a subscription never became
@@ -429,6 +477,9 @@ proc dropSub(s: ptr SubObj) =
   s.dead = true
   let gone = s.frames == 0
   release(l[])
+  acquire(regLock)
+  discard liveSubs.remove(s)
+  release(regLock)
   if gone:
     freeSub(s)
 
@@ -528,7 +579,7 @@ proc finishTask(s: ptr SubObj) =
   if ownerGone:
     case kind
     of okRoute:
-      freeHandle(h)
+      dropHandleRef(h)
     of okBinding:
       freeBinding(b)
 
@@ -581,7 +632,7 @@ proc runRouteEnd(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
   let gone = h.released and h.pending == 0
   release(h.stateLock)
   if gone:
-    freeHandle(h)
+    dropHandleRef(h)
 
 proc runDone(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
   ## On the module thread: a prepared call's completion, unless the call was
@@ -601,7 +652,7 @@ proc runDone(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
     c.len = 0
   c.queued.store(false)
   if c.released:
-    deallocShared(c)
+    dropCallRef(c)
 
 proc queueEnd(s: ptr SubObj, d: Dispatcher, reason: CErrorCode): bool =
   ## Posts the subscription's one end report; a frame the caller holds goes
@@ -803,6 +854,10 @@ proc wrapRoute*(
   let r1 = h.route.vtable.observeEnd(addr h.route, onRouteEndCb, h)
   if r1.code != 0:
     return err(fail(h, r1, "observe_end"))
+  h.refs.store(1)
+  acquire(regLock)
+  discard liveHandles.insert(h)
+  release(regLock)
   let r2 = h.route.vtable.observeSubscriptionEnd(addr h.route, onSubscriptionEndCb, h)
   if r2.code != 0:
     # [DECISIONS I142] `observe_end` is installed: a route that ended meanwhile
@@ -837,15 +892,51 @@ when defined(lcnTestHooks):
     result = h.pending
     release(h.stateLock)
 
-proc release*(h: RouteHandle): Result[void, InvocationFailure] =
-  ## Releases the handle: waits for operations on other threads, then for
-  ## running handlers and end callbacks (l.1434, l.1484), then frees every
-  ## subscription's state. Refused from a handler or end callback of `h`
-  ## (l.1485). `h` is not used again.
+proc adoptHandle*(h: RouteHandle, owner: pointer): bool =
+  ## Marks `h` as held by `owner` (`RouteSet`) when live and not already held.
+  if h.isNil or owner.isNil:
+    return false
+  acquire(regLock)
+  defer:
+    release(regLock)
+  if not liveHandles.contains(h) or h.ownerSet != nil:
+    return false
+  h.ownerSet = owner
+  true
+
+proc releaseImpl(h: RouteHandle, fromOwner: pointer): Result[void, InvocationFailure] =
   if h.isNil:
     return ok()
+  acquire(regLock)
+  if not liveHandles.contains(h):
+    release(regLock)
+    writeDiagnostic(
+      "[logos-sdk] misuse: release of already-released or unknown RouteHandle"
+    )
+    return err(failure(ecInvalidParams, "route handle already released"))
   if insideCallback(h):
+    release(regLock)
     return err(refused("route-handle release"))
+  if h.ownerSet != fromOwner:
+    let owned = h.ownerSet != nil
+    release(regLock)
+    if fromOwner.isNil and owned:
+      writeDiagnostic(
+        "[logos-sdk] misuse: direct release of a RouteHandle held by a RouteSet; release it through the set"
+      )
+      return err(
+        failure(
+          ecInvalidParams,
+          "route handle is held by a RouteSet; release it through the set",
+        )
+      )
+    writeDiagnostic(
+      "[logos-sdk] misuse: RouteSet release of a RouteHandle it does not hold"
+    )
+    return err(failure(ecInvalidParams, "route handle is not held by this RouteSet"))
+  discard liveHandles.remove(h)
+  h.ownerSet = nil
+  release(regLock)
   acquire(h.opLock)
   acquire(h.stateLock)
   h.closing = true
@@ -855,12 +946,26 @@ proc release*(h: RouteHandle): Result[void, InvocationFailure] =
   acquire(h.stateLock)
   let later = h.pending > 0
   if later:
-    # [DECISIONS G339] Tasks are still queued for it: the last one frees it.
+    # [DECISIONS G339] Tasks are still queued for it: the last one drops the
+    # owner's reference.
     h.released = true
   release(h.stateLock)
   if not later:
-    freeHandle(h)
+    dropHandleRef(h)
   ok()
+
+proc release*(h: RouteHandle): Result[void, InvocationFailure] =
+  ## Releases the handle: waits for operations on other threads, then for
+  ## running handlers and end callbacks (l.1434, l.1484), then frees every
+  ## subscription's state. Refused from a handler or end callback of `h`
+  ## (l.1485), or if `h` is held by a `RouteSet` or already released. `h` is
+  ## not used again.
+  releaseImpl(h, nil)
+
+proc releaseFromSet*(h: RouteHandle, owner: pointer): Result[void, InvocationFailure] =
+  ## Releases a handle held by `owner` (`RouteSet`). Refused if `owner` does
+  ## not hold `h` or `h` is already released.
+  releaseImpl(h, owner)
 
 # The Runtime Control binding's subscriptions ------------------------------------------
 
@@ -955,6 +1060,9 @@ proc newSub(
   result.onEnd = onEnd
   result.onInvalid = onInvalid
   result.user = user
+  acquire(regLock)
+  discard liveSubs.insert(result)
+  release(regLock)
 
 proc subscribeWith(
     h: RouteHandle,
@@ -1101,6 +1209,15 @@ proc unsubscribe*(sub: Subscription): Result[void, InvocationFailure] =
   let s = sub.p
   if s.isNil:
     return err(failure(ecInvalidParams, "a null subscription"))
+  acquire(regLock)
+  let live = liveSubs.contains(s)
+  release(regLock)
+  if not live:
+    writeDiagnostic(
+      "[logos-sdk] misuse: unsubscribe of already-unsubscribed or released Subscription"
+    )
+    return
+      err(failure(ecInvalidParams, "subscription already unsubscribed or released"))
   if s.dispatcherOf.confined:
     return unsubscribeConfined(s)
   case s.kind
@@ -1263,6 +1380,10 @@ proc prepared(c: ptr CallObj, r: LogosResult): Result[PreparedCall, InvocationFa
   checkAsyncCall(addr c.call).isOkOr:
     deallocShared(c)
     return err(toFailure(error, "prepare_call"))
+  c.refs.store(1)
+  acquire(regLock)
+  discard liveCalls.insert(c)
+  release(regLock)
   ok(PreparedCall(p: c))
 
 proc callOptions(timeoutMs: uint64): LogosAsyncOptions =
@@ -1395,37 +1516,111 @@ func isNil*(c: PreparedCall): bool =
 func `==`*(a, b: PreparedCall): bool =
   a.p == b.p
 
+proc adoptCall*(c: PreparedCall, owner: pointer): bool =
+  ## Marks `c` as held by `owner` (`RouteSet`) when live and not already held.
+  if c.p.isNil or owner.isNil:
+    return false
+  acquire(regLock)
+  defer:
+    release(regLock)
+  if not liveCalls.contains(c.p) or c.p.ownerSet != nil:
+    return false
+  c.p.ownerSet = owner
+  true
+
 proc submit*(c: PreparedCall) =
   ## [SPEC INTERFACE §2.9.1] Starts the call. Its one completion may run
   ## before `submit` returns (l.2011).
-  if c.p != nil:
-    c.p.call.vtable.submit(addr c.p.call)
+  if c.p.isNil:
+    return
+  acquire(regLock)
+  let live = liveCalls.contains(c.p)
+  if live:
+    discard c.p.refs.fetchAdd(1, moRelaxed)
+  release(regLock)
+  if not live:
+    writeDiagnostic(
+      "[logos-sdk] misuse: submit on already-released or unknown PreparedCall"
+    )
+    return
+  c.p.call.vtable.submit(addr c.p.call)
+  dropCallRef(c.p)
 
 proc cancel*(c: PreparedCall) =
   ## [SPEC INTERFACE §2.9.1] Asks for the call's cancellation.
-  if c.p != nil:
-    c.p.call.vtable.cancel(addr c.p.call)
+  if c.p.isNil:
+    return
+  acquire(regLock)
+  let live = liveCalls.contains(c.p)
+  if live:
+    discard c.p.refs.fetchAdd(1, moRelaxed)
+  release(regLock)
+  if not live:
+    writeDiagnostic(
+      "[logos-sdk] misuse: cancel on already-released or unknown PreparedCall"
+    )
+    return
+  c.p.call.vtable.cancel(addr c.p.call)
+  dropCallRef(c.p)
 
-proc release*(c: PreparedCall): Result[void, InvocationFailure] =
-  ## [SPEC INTERFACE l.2041-2043] Ends the call: cancels it if it has no
-  ## outcome and waits for a running completion. Refused from the call's own
-  ## completion.
+proc releaseCallImpl(
+    c: PreparedCall, fromOwner: pointer
+): Result[void, InvocationFailure] =
   if c.p.isNil:
     return ok()
+  acquire(regLock)
+  if not liveCalls.contains(c.p):
+    release(regLock)
+    writeDiagnostic(
+      "[logos-sdk] misuse: release of already-released or unknown PreparedCall"
+    )
+    return err(failure(ecInvalidParams, "prepared call already released"))
   if currentCall == c.p:
+    release(regLock)
     return err(
       failure(
         ecNotReady,
         "a prepared call released from its own completion (INTERFACE l.2043)",
       )
     )
+  if c.p.ownerSet != fromOwner:
+    let owned = c.p.ownerSet != nil
+    release(regLock)
+    if fromOwner.isNil and owned:
+      writeDiagnostic(
+        "[logos-sdk] misuse: direct release of a PreparedCall held by a RouteSet; release it through the set"
+      )
+      return err(
+        failure(
+          ecInvalidParams,
+          "prepared call is held by a RouteSet; release it through the set",
+        )
+      )
+    writeDiagnostic(
+      "[logos-sdk] misuse: RouteSet release of a PreparedCall it does not hold"
+    )
+    return err(failure(ecInvalidParams, "prepared call is not held by this RouteSet"))
+  discard liveCalls.remove(c.p)
+  c.p.ownerSet = nil
+  release(regLock)
   c.p.call.vtable.release(addr c.p.call)
   if c.p.dispatch.confined and c.p.queued.load:
     # [DECISIONS G339] Its completion waits on the module thread: it is
-    # dropped there, and the call freed with it.
+    # dropped there, and the call's owner ref dropped with it.
     c.p.released = true
     return ok()
-  deallocShared(c.p)
+  dropCallRef(c.p)
   ok()
+
+proc release*(c: PreparedCall): Result[void, InvocationFailure] =
+  ## [SPEC INTERFACE l.2041-2043] Ends the call: cancels it if it has no
+  ## outcome and waits for a running completion. Refused from the call's own
+  ## completion, or if `c` is held by a `RouteSet` or already released.
+  releaseCallImpl(c, nil)
+
+proc releaseFromSet*(c: PreparedCall, owner: pointer): Result[void, InvocationFailure] =
+  ## Releases a prepared call held by `owner` (`RouteSet`). Refused if `owner`
+  ## does not hold `c` or `c` is already released.
+  releaseCallImpl(c, owner)
 
 {.pop.}

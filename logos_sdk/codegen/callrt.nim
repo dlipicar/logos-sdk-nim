@@ -45,9 +45,9 @@
 
 import std/atomics
 import results
-import ../cbor
-import ../abi/types
-import ../base/[entrymarks, wipe]
+import logos_sdk_common/cbor
+import logos_sdk_common/abi/types
+import logos_sdk_common/base/[entrymarks, wipe]
 
 export results, cbor, types
 

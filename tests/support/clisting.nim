@@ -7,9 +7,9 @@
 
 import std/[algorithm, sequtils, strutils]
 import results
-import logos_sdk/pins
-import logos_sdk/iface/cmap
-from logos_sdk/iface/cparse import parseHeader, render
+import logos_sdk_common/pins
+import logos_sdk_common/iface/cmap
+from logos_sdk_common/iface/cparse import parseHeader, render
 
 const
   CommonStart = "/* -- Common schema value types -- */"

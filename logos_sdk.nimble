@@ -1,14 +1,13 @@
 # Package
 
-version = "0.1.0"
+version = "0.2.0"
 author = "Dario Gabriel Lipicar"
 description =
-  "Logos Core layer 1: CBOR, CDDL, hashing, commitments, INTERFACE, the generators and the module kit"
+  "Logos Core layer 1 (Nim): the module kit, typed call helpers, Nim emitters, and lcn-gen"
 license = "MIT OR Apache-2.0"
 # [stepW2-X-plan §3.1, option (c)] No srcDir: the sources sit at the root. Nimble ignores skipDirs
-# once an install list is set, so the list names what it installs: the package, the spec data the
-# SDK installs as test data (DECISIONS G459), and the root modules.
-installDirs = @["logos_sdk", "spec"]
+# once an install list is set, so the list names what it installs: the package and the root modules.
+installDirs = @["logos_sdk"]
 installFiles = @["logos_sdk.nim", "lcn_gen.nim"]
 bin = @["lcn_gen"]
 namedBin["lcn_gen"] = "lcn-gen"
@@ -20,12 +19,12 @@ when (NimbleMajor, NimbleMinor) < (0, 26):
 #
 # Ranges, because a module repository resolves them against its own libraries' locks. Each
 # is a subset of what core pins exactly (logos_core.nimble), and lint-packaging checks that
-# core's lock lies inside them. No unittest2: nothing under sdk/src imports it. A dependent
-# whose tests use it requires it itself.
+# downstream locks lie inside them. No unittest2: nothing under logos_sdk/ imports it.
 
 requires "nim >= 2.2.14 & < 2.3.0"
 requires "results >= 0.5.0 & < 0.6.0"
 requires "chronos >= 4.4.0 & < 4.5.0"
+requires "https://github.com/dlipicar/logos-sdk-common >= 0.1.0 & < 0.2.0"
 
 import std/[algorithm, os, strutils]
 

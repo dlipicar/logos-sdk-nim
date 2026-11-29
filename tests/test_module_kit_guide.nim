@@ -11,9 +11,10 @@
 when defined(linux) or defined(macosx):
   import std/[dynlib, locks, os, osproc, strutils, tables]
   import unittest2
-  import logos_sdk/abi/[checks, types]
-  import logos_sdk/iface/outcome
-  import logos_sdk/testing/[kitbuild, kitruntime, testdirs]
+  import logos_sdk_common/abi/[checks, types]
+  import logos_sdk_common/iface/outcome
+  import logos_sdk/testing/kitbuild
+  import logos_sdk_common/testing/kitruntime
 
   type
     NameFn = proc(): cstring {.cdecl, gcsafe, raises: [].}

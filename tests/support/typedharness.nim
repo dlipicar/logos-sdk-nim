@@ -8,13 +8,18 @@
 ## behind shims of the same types (`tests/kit/calls_shims.c`), with a route
 ## handle where the module context goes.
 
+import logos_sdk_common/testing/testdirs
+import logos_sdk/testing/kitdirs
+
+{.passc: "-I" & commonGeneratedDir.}
+{.passc: "-I" & kitGeneratedDir.}
 {.compile: "../kit/typed_harness.c".}
 {.compile("../kit/calls_shims.c", "-Werror=incompatible-pointer-types").}
 
 import std/[algorithm, strutils]
 import results
-import logos_sdk/abi/[checks, types]
-import logos_sdk/iface/outcome
+import logos_sdk_common/abi/[checks, types]
+import logos_sdk_common/iface/outcome
 
 export checks, types, outcome
 

@@ -19,7 +19,7 @@
 
 import results
 import chronos/asyncloop
-import ../iface/outcome
+import logos_sdk_common/iface/outcome
 import ./[confinedrt, consumert]
 
 type

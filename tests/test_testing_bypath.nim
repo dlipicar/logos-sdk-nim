@@ -12,8 +12,9 @@ when defined(posix):
   import std/[exitprocs, os, sets, strutils, tempfiles]
   import unittest2
   import results
-  import logos_sdk/base/entry
-  import logos_sdk/testing/[bypath, freshthread, kitbuild, kitruntime]
+  import logos_sdk_common/base/entry
+  import logos_sdk_common/testing/[bypath, freshthread, kitruntime]
+  import logos_sdk/testing/kitbuild
   import logos_sdk/testing/generated/[ledger_module_types, meter_module_types]
 
   import std/posix

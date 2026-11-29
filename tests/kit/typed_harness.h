@@ -7,12 +7,12 @@
 #ifndef TYPED_HARNESS_H
 #define TYPED_HARNESS_H
 
-#include "../../logos_sdk/testing/generated/meter_module_types.h"
-#include "../../logos_sdk/testing/generated/sensor_module_types.h"
-#include "../../logos_sdk/testing/generated/shapes_module_types.h"
-#include "../../logos_sdk/testing/generated/meter_module_calls.h"
-#include "../../logos_sdk/testing/generated/sensor_module_calls.h"
-#include "../../logos_sdk/testing/generated/shapes_module_calls.h"
+#include "meter_module_types.h"
+#include "sensor_module_types.h"
+#include "shapes_module_types.h"
+#include "meter_module_calls.h"
+#include "sensor_module_calls.h"
+#include "shapes_module_calls.h"
 
 /* The provider functions under test, as the header typedefs type them. */
 typedef struct {

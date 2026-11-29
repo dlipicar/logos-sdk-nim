@@ -8,14 +8,14 @@
 
 import std/[locks, sequtils, strutils, times]
 import unittest2
-import logos_sdk/iface/accept
+import logos_sdk_common/iface/accept
 import logos_sdk/testing/storagefetch
-import logos_sdk/contracts/generated/lcn_storage_fetch_root
+import logos_sdk_common/contracts/generated/lcn_storage_fetch_root
 from logos_sdk/testing/generated/fetch_fake_module_calls import
   invoke, FetchFakeSetReadinessRequest, FetchFakeSetReadinessRequestReadinessChoice,
   FetchFakeSetReadinessRequestReadinessChoiceKind, FetchFakeSetFaultRequest
 import logos_sdk/testing/fixtures/fetch_fake_impl
-import logos_sdk/testing/testroute
+import logos_sdk_common/testing/testroute
 import ./support/genfixtures
 
 # The fake, in this process ----------------------------------------------------------------

@@ -113,10 +113,10 @@
 import std/[atomics, locks, typedthreads]
 import results
 import chronos/[asyncloop, config, threadsync]
-import ../cbor
-import ../abi/[checks, types]
-import ../iface/[outcome, payload]
-import ../base/[perthread, testhooks, wipe]
+import logos_sdk_common/cbor
+import logos_sdk_common/abi/[checks, types]
+import logos_sdk_common/iface/[outcome, payload]
+import logos_sdk_common/base/[perthread, testhooks, wipe]
 import ./[handover, kitrt]
 
 when defined(posix):

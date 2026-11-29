@@ -51,12 +51,13 @@
 {.push raises: [], gcsafe.}
 
 import results
-import ../cbor
-import ../pins
-import ../iface/[accept, outcome, payload]
-import ../abi/[types, checks]
-import ../base/[entry, libvisibility, perthread, utf8clip, wipe]
-import ./[handover, nimrt]
+import logos_sdk_common/cbor
+import logos_sdk_common/pins
+import logos_sdk_common/iface/[accept, outcome, payload]
+import logos_sdk_common/abi/[types, checks]
+import logos_sdk_common/base/[entry, libvisibility, perthread, utf8clip, wipe]
+import ./handover
+import logos_sdk_common/codegen/nimrt
 
 export results, outcome, types, payload, nimrt, handover, entry
 

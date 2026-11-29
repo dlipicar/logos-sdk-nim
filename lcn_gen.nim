@@ -1,15 +1,17 @@
-## lcn-gen: the canonical C type headers of an accepted Logos schema set or
-## module binding (INTERFACE §2, §2.1-§2.3, §2.5, §3.2; C mapping revision 4),
-## `logos_types.h` (§5.2) and `logos_runtime.h` (RUNTIME §13): C types, method
-## typedefs and, for a module binding, its provider functions and module
-## symbols (§2.4, §2.6). In the other direction, `lcn-gen cddl` reconstructs the schema documents and the module
-## binding of an explicit C header set (INTERFACE §3; DECISIONS G321).
+## lcn-gen: the Logos Nim SDK code generator and canonical ABI CLI (INTERFACE §2,
+## §2.1-§2.3, §2.5, §3.2; C mapping revision 4; RUNTIME §13; DECISIONS G321,
+## G341, G433, G464-G467, G600, G601).
+##
+## Keeps all Nim subcommands (`nim-common`, `nim`, `kit`, `calls`) and delegates
+## the language-neutral subcommands (`logos-types`, `logos-runtime`, `types`,
+## `cddl`, `describe`, `exports`, `lint-callbacks`) to `logos_sdk_common`.
 
 import std/[os, parseopt, strutils]
 import results
-import logos_sdk/base/hex
-import logos_sdk/iface/[accept, rmap]
-import logos_sdk/codegen/[callsgen, cblint, hostgen, kitgen, nimgen, sdkroot]
+import logos_sdk_common/base/hex
+import logos_sdk_common/iface/[accept, cmap, rmap]
+import logos_sdk_common/codegen/[cblint, describe, exports, hostgen, sdkroot]
+import logos_sdk/codegen/[callsgen, kitgen, nimgen]
 
 const sdkVersion = block:
   ## [DECISIONS G433] The SDK's version, read from its nimble file when lcn-gen is
@@ -18,7 +20,12 @@ const sdkVersion = block:
   ## module repository can check that the program is the SDK its lock names.
   let here = currentSourcePath().parentDir
   var found = ""
-  for file in [here.parentDir / "logos_sdk.nimble", here / "logos_sdk.nimble"]:
+  for raw in [here.parentDir / "logos_sdk.nimble", here / "logos_sdk.nimble"]:
+    let file =
+      if fileExists(raw):
+        raw
+      else:
+        raw.replace('\\', '/')
     if found.len == 0 and fileExists(file):
       for line in staticRead(file).splitLines:
         if line.startsWith("version"):
@@ -35,19 +42,28 @@ Usage:
   lcn-gen logos-runtime [--out:DIR]
   lcn-gen types [--out:DIR] [--system] [--module:NAME] [PRIMARY.cddl]
                 [--interface:FILE]... [--supporting:FILE]...
-  lcn-gen nim-common [--out:DIR] [--import-prefix:P]
-  lcn-gen nim [--out:DIR] [--import-prefix:P] [--system] [--module:NAME] PRIMARY.cddl
+  lcn-gen nim-common [--out:DIR] [--common-import-prefix:P]
+  lcn-gen nim [--out:DIR] [--common-import-prefix:P] [--system] [--module:NAME] PRIMARY.cddl
               [--interface:FILE]... [--supporting:FILE]...
-  lcn-gen kit [--out:DIR] [--import-prefix:P] [--system]
+  lcn-gen kit [--out:DIR] [--import-prefix:P] [--common-import-prefix:P] [--system]
               [--confined [--async-api [--encoded-response:METHOD]...]]
               [--module:NAME] [PRIMARY.cddl] [--interface:FILE]...
               [--supporting:FILE]... [--extends:FILE]...
               [--configuration:FILE --configuration-root:NAME
                [--live-reconfiguration]]
-  lcn-gen calls [--out:DIR] [--import-prefix:P] [--system] PRIMARY.cddl
+  lcn-gen calls [--out:DIR] [--import-prefix:P] [--common-import-prefix:P] [--system] PRIMARY.cddl
                 [--interface:FILE]... [--supporting:FILE]...
   lcn-gen cddl [--out:DIR] [--system] (--module:NAME | --subject:NS) [--header]
                [LOGICAL=]HEADER...
+  lcn-gen describe [--out:DIR] [--system] [--module:NAME] [PRIMARY.cddl]
+                   [--interface:FILE]... [--supporting:FILE]... [--extends:FILE]...
+                   [--configuration:FILE --configuration-root:NAME
+                    [--live-reconfiguration]]
+  lcn-gen describe --common [--out:DIR]
+  lcn-gen describe --check:FILE
+  lcn-gen exports [--out:DIR] [--system] [--module:NAME] [PRIMARY.cddl]
+                  [--interface:FILE]... [--supporting:FILE]... [--extends:FILE]...
+                  [--live-reconfiguration] [--async-api]
   lcn-gen lint-callbacks [--self-test] [PATH...]
 
 logos-types  writes DIR/logos_types.h
@@ -84,6 +100,11 @@ cddl         reads exactly the C headers named, without a preprocessor, and
              logical name is LOGICAL, or else its file name. The subject
              is input, never inferred: --module or --subject names it
              exactly
+describe     writes DIR/<stem>.lcnbd (binding description v1), DIR/<stem>_types.h
+             and DIR/logos_types.h; --common writes logos_common.lcnbd and
+             logos_types.h; --check:FILE checks a description is current
+exports      writes DIR/<module>.exports and DIR/<module>.map (canonical linker
+             export lists for a module binding)
 lint-callbacks
              checks every C-callable procedure in the .nim files under each
              PATH: marked {.lcnCallback.} or {.lcnModuleThread.}, exempt
@@ -92,8 +113,10 @@ lint-callbacks
              and no Entered value made without entered(p). Prints each
              finding and exits 1 on any; --self-test runs its fixtures first
 
---import-prefix:P  how Nim output imports this library (default: """ &
+--import-prefix:P         how kit/calls output imports `logos-sdk-nim` (default: """ &
   SdkImportRoot & """)
+--common-import-prefix:P  how generated Nim types import `logos-sdk-common` (default: """ &
+  CommonImportRoot & """)
 
 --out:DIR          output directory (default: .)
 --module:NAME      the runtime module name of an explicit module binding; it
@@ -105,42 +128,27 @@ lint-callbacks
 --system           the set is a Logos system contract (reserved logos names)
 --interface:FILE   an implemented interface document (repeatable)
 --supporting:FILE  a supporting schema document (repeatable)
---extends:FILE     kit: an earlier contract that PRIMARY or an interface
-                   extends (COMMITMENT §9.1), carried in the call-surface
-                   descriptor's extends (INTERFACE §2.6; repeatable); its
-                   supporting schemas are among the --supporting documents
+--extends:FILE     kit/describe/exports: an earlier contract that PRIMARY or an
+                   interface extends (COMMITMENT §9.1), carried in the
+                   call-surface descriptor's extends (INTERFACE §2.6; repeatable)
 --configuration:FILE
-                   kit: the module's configuration schema (CONFIG §2), a
-                   supporting schema resolved against the common schema only
+                   kit/describe: the module's configuration schema (CONFIG §2),
+                   a supporting schema resolved against the common schema only
 --configuration-root:NAME
-                   kit: the configuration value's type in that schema
+                   kit/describe: the configuration value's type in that schema
 --live-reconfiguration
-                   kit: the module declares live reconfiguration and exports
-                   _MODULE_apply_configuration (CONFIG §8)
+                   kit/describe/exports: the module declares live reconfiguration
+                   and exports _MODULE_apply_configuration (CONFIG §8)
 --confined         kit: each context runs on its own module thread, which runs
                    chronos; handlers may be async (DECISIONS G335-G337). Build
-                   the library with --import:logos_sdk/base/hostsignals
---async-api        kit, with --confined, of a provider: also export
+                   the library with --import:logos_sdk_common/base/hostsignals
+--async-api        kit (with --confined) or exports: also export
                    _MODULE_async_api, the deferred provider surface (INTERFACE
                    §2.9.2; DECISIONS G338)
 --encoded-response:METHOD
                    kit, with --async-api: METHOD's handler answers PreEncoded
                    response bytes, passed through unencoded; the boundary
                    checks them (DECISIONS G494). Not for a marked response
-
-Limits (INTERFACE §2.1): no identifier-length limit; identifiers are never
-truncated, hashed or aliased. Input is bounded by the INTERFACE §5.3 schema
-limits (1 MiB per document, 8 MiB per input set, 65,536 schema nodes, 128
-nesting levels), and work and memory grow linearly with it. A choice whose
-largest C discriminant exceeds UINT32_MAX, and for nim output names that
-collide under Nim's identifier rules, fail with an error. cddl reads at most
-16 MiB and 1,024 headers per set, includes nested 64 deep and literals
-parenthesized 64 deep, and what it reconstructs is held to the same schema
-limits; it has no identifier-length limit either. At 16 MiB it can need about
-3 GB of memory. A header set over 16 MiB is refused, even one generated from
-documents within the schema limits: inline declarations nested deep repeat
-their field path, up to about 190 times the document's size. Exceeding a limit
-is an error, never a shorter result. On any failure nothing is written.
 """
 
 proc fail(msg: string): int =
@@ -236,6 +244,11 @@ proc reverse(files: seq[string], opts: RmapOptions, dir: string, header: bool): 
     echo "implements ", i.namespace, " ", toHex(i.contract.root)
   0
 
+func asText(b: seq[byte]): string =
+  result = newString(b.len)
+  for i, x in b:
+    result[i] = char(x)
+
 proc main(): int =
   var
     command = ""
@@ -246,6 +259,9 @@ proc main(): int =
     headers: seq[string]
     outDir = "."
     prefix = SdkImportRoot
+    prefixSet = false
+    commonPrefix = CommonImportRoot
+    commonPrefixSet = false
     opts = AcceptOptions()
     interfaces, supporting, extends: seq[string]
     configuration, configurationRoot = ""
@@ -254,6 +270,8 @@ proc main(): int =
     asyncApi = false
     encodedResponses: seq[string]
     lintSelfTest = false
+    commonDesc = false
+    checkDesc = ""
   for kind, key, val in getopt():
     case kind
     of cmdArgument:
@@ -271,6 +289,10 @@ proc main(): int =
         outDir = val
       of "import-prefix":
         prefix = val
+        prefixSet = true
+      of "common-import-prefix":
+        commonPrefix = val
+        commonPrefixSet = true
       of "module":
         module = val
       of "subject":
@@ -299,6 +321,10 @@ proc main(): int =
         asyncApi = true
       of "encoded-response":
         encodedResponses.add(val)
+      of "common":
+        commonDesc = true
+      of "check":
+        checkDesc = val
       of "help", "h":
         echo usage
         return 0
@@ -309,18 +335,24 @@ proc main(): int =
         return fail("unknown option " & key & "\n" & usage)
     of cmdEnd:
       discard
-  if (configuration.len > 0 or configurationRoot.len > 0 or live) and command != "kit":
-    return fail("--configuration options apply to kit only\n" & usage)
+  if (configuration.len > 0 or configurationRoot.len > 0) and
+      command notin ["kit", "describe"]:
+    return fail("--configuration options apply to kit and describe only\n" & usage)
+  if live and command notin ["kit", "describe", "exports"]:
+    return
+      fail("--live-reconfiguration applies to kit, describe and exports only\n" & usage)
   if confined and command != "kit":
     return fail("--confined applies to kit only\n" & usage)
-  if extends.len > 0 and command != "kit":
-    return fail("--extends applies to kit only\n" & usage)
-  if asyncApi and not confined:
+  if extends.len > 0 and command notin ["kit", "describe", "exports"]:
+    return fail("--extends applies to kit, describe and exports only\n" & usage)
+  if asyncApi and command == "kit" and not confined:
     return fail("--async-api needs kit --confined\n" & usage)
-  if encodedResponses.len > 0 and not asyncApi:
+  if asyncApi and command notin ["kit", "exports"]:
+    return fail("--async-api applies to kit and exports only\n" & usage)
+  if encodedResponses.len > 0 and (command != "kit" or not asyncApi):
     return fail("--encoded-response needs kit --confined --async-api\n" & usage)
   if (configuration.len > 0) != (configurationRoot.len > 0) or
-      (live and configuration.len == 0):
+      (live and command in ["kit", "describe"] and configuration.len == 0):
     return fail(
       "--configuration and --configuration-root go together, and " &
         "--live-reconfiguration needs them\n" & usage
@@ -329,6 +361,17 @@ proc main(): int =
     return fail("--subject and --header apply to cddl only\n" & usage)
   if lintSelfTest and command != "lint-callbacks":
     return fail("--self-test applies to lint-callbacks only\n" & usage)
+  if (commonDesc or checkDesc.len > 0) and command != "describe":
+    return fail("--common and --check apply to describe only\n" & usage)
+
+  let effectiveCommonPrefix =
+    if commonPrefixSet:
+      commonPrefix
+    elif prefixSet and command in ["nim", "nim-common"]:
+      prefix
+    else:
+      CommonImportRoot
+
   case command
   of "cddl":
     if interfaces.len > 0 or supporting.len > 0:
@@ -346,6 +389,125 @@ proc main(): int =
       outDir,
       wantHeader,
     )
+  of "describe":
+    if checkDesc.len > 0:
+      if commonDesc or primary.len > 0 or module.len > 0 or interfaces.len > 0 or
+          supporting.len > 0 or extends.len > 0 or configuration.len > 0:
+        return fail("describe --check takes the description alone\n" & usage)
+      let data =
+        try:
+          readFile(checkDesc)
+        except CatchableError as e:
+          return fail(e.msg)
+      recheckDescription(data.toOpenArrayByte(0, data.high)).isOkOr:
+        return fail(checkDesc & ": " & error)
+      echo checkDesc & ": the description is current"
+      return 0
+    if commonDesc:
+      if primary.len > 0 or module.len > 0 or interfaces.len > 0 or supporting.len > 0 or
+          extends.len > 0 or configuration.len > 0:
+        return fail("describe --common takes no documents\n" & usage)
+      let bytes = describe(commonDescribed()).valueOr:
+        return fail(error)
+      return writeAll(
+        outDir,
+        @[
+          ("logos_common" & DescriptionExt, bytes.asText),
+          ("logos_types.h", logosTypesHeader()),
+        ],
+      )
+    if primary.len == 0 and module.len == 0:
+      return fail("no primary document\n" & usage)
+    var primaryText = Opt.none(string)
+    var ifaceSources, suppSources, earlier: seq[string]
+    try:
+      if primary.len > 0:
+        primaryText = Opt.some(readFile(primary))
+      for f in interfaces:
+        ifaceSources.add(readFile(f))
+      for f in supporting:
+        suppSources.add(readFile(f))
+      for f in extends:
+        earlier.add(readFile(f))
+    except CatchableError as e:
+      return fail(e.msg)
+    var config = Opt.none(DescribedConfiguration)
+    if configuration.len > 0:
+      let text =
+        try:
+          readFile(configuration)
+        except CatchableError as e:
+          return fail(e.msg)
+      let c = describedConfiguration(text, configurationRoot, live).valueOr:
+        return fail(error)
+      config = Opt.some(c)
+    var d: Described
+    if module.len > 0 or extends.len > 0:
+      let name =
+        if module.len > 0:
+          module
+        else:
+          let set = acceptContractSet(primaryText.get, ifaceSources, suppSources, opts).valueOr:
+            return fail("the schema set is not accepted: " & error)
+          let own = set.binding.valueOr:
+            return fail(error)
+          own.module
+      let b = acceptBinding(name, primaryText, ifaceSources, suppSources, opts, earlier).valueOr:
+        return fail("the module binding is not accepted: " & error)
+      d = described(b, opts.system, config)
+    else:
+      let set = acceptContractSet(primaryText.get, ifaceSources, suppSources, opts).valueOr:
+        return fail("the schema set is not accepted: " & error)
+      if config.isSome and set.primary.model.role != srModule:
+        return fail("--configuration needs a module binding\n" & usage)
+      d = described(set, opts.system, config)
+    let bytes = describe(d).valueOr:
+      return fail(error)
+    let stem = d.cSchemaSet.headerName
+    let header = contractHeader(d.cSchemaSet).valueOr:
+      return fail(error)
+    writeAll(
+      outDir,
+      @[
+        (stem & DescriptionExt, bytes.asText),
+        (stem & "_types.h", header),
+        ("logos_types.h", logosTypesHeader()),
+      ],
+    )
+  of "exports":
+    if primary.len == 0 and module.len == 0:
+      return fail("no primary document\n" & usage)
+    var primaryText = Opt.none(string)
+    var ifaceSources, suppSources, earlier: seq[string]
+    try:
+      if primary.len > 0:
+        primaryText = Opt.some(readFile(primary))
+      for f in interfaces:
+        ifaceSources.add(readFile(f))
+      for f in supporting:
+        suppSources.add(readFile(f))
+      for f in extends:
+        earlier.add(readFile(f))
+    except CatchableError as e:
+      return fail(e.msg)
+    let name =
+      if module.len > 0:
+        module
+      else:
+        let set = acceptContractSet(primaryText.get, ifaceSources, suppSources, opts).valueOr:
+          return fail("the schema set is not accepted: " & error)
+        let own = set.binding.valueOr:
+          return fail(error)
+        own.module
+    let b = acceptBinding(name, primaryText, ifaceSources, suppSources, opts, earlier).valueOr:
+      return fail("the module binding is not accepted: " & error)
+    let symbols = bindingSymbols(b, live = live, asyncApi = asyncApi).valueOr:
+      return fail(error)
+    var outputs: seq[(string, string)]
+    for kind in ExportListKind:
+      let fname = bindingExportListName(b, kind)
+      outputs.add((fname, exportList(fname, symbols, kind)))
+    writeAll(outDir, outputs)
   of "lint-callbacks":
     if lintSelfTest:
       let failed = selfTest()
@@ -376,7 +538,7 @@ proc main(): int =
   of "logos-runtime":
     write(outDir, "logos_runtime.h", logosRuntimeHeader())
   of "nim-common":
-    let module = commonNimModule(NimOptions(importPrefix: prefix)).valueOr:
+    let module = commonNimModule(NimOptions(importPrefix: effectiveCommonPrefix)).valueOr:
       return fail(error)
     write(outDir, "common_types.nim", module)
   of "types", "nim", "kit", "calls":
@@ -417,6 +579,7 @@ proc main(): int =
       ## types and its export lists.
       var kopts = KitOptions(
         importPrefix: prefix,
+        commonImportPrefix: effectiveCommonPrefix,
         confined: confined,
         asyncApi: asyncApi,
         encodedResponses: encodedResponses,
@@ -466,7 +629,9 @@ proc main(): int =
       # [DECISIONS G339] The kit of an interface-only binding (INTERFACE
       # l.2833-2840), or of a module with lifecycle symbols only.
       let b = bound.get
-      let types = nimModule(b, NimOptions(importPrefix: prefix), opts.system).valueOr:
+      let types = nimModule(
+        b, NimOptions(importPrefix: effectiveCommonPrefix), opts.system
+      ).valueOr:
         return fail(error)
       return writeKit(b, types)
     let set = acceptContractSet(sources[0], ifaceSources, suppSources, opts).valueOr:
@@ -474,7 +639,9 @@ proc main(): int =
     if command == "calls":
       let header = contractHeader(set.cSchemaSet).valueOr:
         return fail(error)
-      let module = nimModule(set, NimOptions(importPrefix: prefix), opts.system).valueOr:
+      let module = nimModule(
+        set, NimOptions(importPrefix: effectiveCommonPrefix), opts.system
+      ).valueOr:
         return fail(error)
       let calls = callsModule(set, CallsOptions(importPrefix: prefix), opts.system).valueOr:
         return fail(error)
@@ -492,7 +659,9 @@ proc main(): int =
           return r
       return 0
     if command in ["nim", "kit"]:
-      let types = nimModule(set, NimOptions(importPrefix: prefix), opts.system).valueOr:
+      let types = nimModule(
+        set, NimOptions(importPrefix: effectiveCommonPrefix), opts.system
+      ).valueOr:
         return fail(error)
       if command == "kit":
         let b =

@@ -12,15 +12,16 @@ import std/[os, strutils, times]
 import unittest2
 from chronos import finished, value
 import logos_sdk/codegen/[callrt, confinedcalls, consumert]
+from logos_sdk/kit/routes import newRouteSet, adopt, release, close
 from logos_sdk/codegen/confinedrt import
   packGate, unpackGate, gateNext, GateMaxGen, GateMaxSlots, failSignalClose,
   failedSignalFd, failInitAt, liveDeferredTasks
-import logos_sdk/testing/kitruntime
+import logos_sdk_common/testing/kitruntime
 import logos_sdk/testing/fixtures/ledger_impl
 import
   logos_sdk/testing/generated/
     [ledger_module_types, meter_module_types, meter_module_calls]
-import logos_sdk/testing/fakeprovider
+import logos_sdk_common/testing/fakeprovider
 
 # The exported symbols, as an ABI caller declares them -------------------------------
 
@@ -1955,3 +1956,53 @@ suite "confined kit: the post gate (DECISIONS G440)":
       check lateCalls.load == 0
       resetDestroy()
     ledgerDestroy(ctx)
+
+proc noopTick(ev: MeterChangedEvent, user: pointer) {.nimcall, gcsafe, raises: [].} =
+  discard
+
+proc noopReadDone(
+    outcome: Result[MeterReadResponse, InvocationFailure], user: pointer
+) {.nimcall, gcsafe, raises: [].} =
+  discard
+
+suite "consumert: Subscription and PreparedCall misuse hardening [IMPL]":
+  setup:
+    resetRuntime()
+    resetFake()
+
+  test "Subscription refuses double unsubscribe and unsubscribe after RouteHandle release":
+    let h =
+      wrapRoute(LogosRouteHandle(vtable: addr fakeVtable, state: addr fakeState)).get
+    let sub1 = subscribe(h, MeterChangedEvent, noopTick).get
+    check sub1.unsubscribe().isOk
+    let dup = sub1.unsubscribe()
+    check dup.isErr and dup.error.code == ecInvalidParams
+    let sub2 = subscribe(h, MeterChangedEvent, noopTick).get
+    check h.release().isOk
+    let afterRel = sub2.unsubscribe()
+    check afterRel.isErr and afterRel.error.code == ecInvalidParams
+
+  test "PreparedCall refuses double release, post-release submit/cancel, and direct release while held by RouteSet":
+    let h =
+      wrapRoute(LogosRouteHandle(vtable: addr fakeVtable, state: addr fakeState)).get
+    let c1 = prepareInvoke(h, MeterReadRequest(channel: 1), noopReadDone).get
+    check c1.release().isOk
+    check fakeCallReleases.load == 1
+    let dup = c1.release()
+    check dup.isErr and dup.error.code == ecInvalidParams
+    check fakeCallReleases.load == 1
+    # Post-release submit/cancel are no-ops with diagnostic (no UAF).
+    c1.submit()
+    c1.cancel()
+    check fakeCancels.load == 0
+    # RouteSet-held PreparedCall refuses direct c.release(), succeeds via set.
+    let rs = newRouteSet(addr rcBinding).get
+    let c2 = prepareInvoke(h, MeterReadRequest(channel: 2), noopReadDone).get
+    rs.adopt(c2)
+    let directRel = c2.release()
+    check directRel.isErr and directRel.error.code == ecInvalidParams
+    check fakeCallReleases.load == 1
+    check rs.release(c2).isOk
+    check fakeCallReleases.load == 2
+    check rs.close().isOk
+    check h.release().isOk

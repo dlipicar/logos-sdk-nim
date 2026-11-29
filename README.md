@@ -1,6 +1,8 @@
 # logos-sdk-nim
 
-Layer 1 of the Logos Core Nim implementation: deterministic CBOR, BLAKE3, cdCDDLe, the hash profile, commitment model, INTERFACE types and codecs, the `lcn-gen` code generator, the Nim module kit (`logos_sdk/kit` and `logos_sdk/confined`), `spectrace`, and the shared Nix/lint tooling used by `logos-core-nim` and `logosd-nim`.
+Layer 1 (Nim) of the Logos Core implementation: the Nim module kit (`logos_sdk/kit` and `logos_sdk/confined`), typed call helpers (`callsgen`), Nim type/codec emitters (`nimgen`), and `lcn-gen`.
+
+The language-neutral Logos Core base (deterministic CBOR, BLAKE3, cdCDDLe, hash profile, commitment model, INTERFACE acceptance & C mapping, `lcn-common`, `spectrace`, and shared Nix/lint tooling) lives in `logos-sdk-common`.
 
 ## Building and testing
 

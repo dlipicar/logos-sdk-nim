@@ -7,7 +7,7 @@
 
 import std/[os, osproc, strutils]
 import unittest2
-import logos_sdk/iface/cmap
+import logos_sdk_common/iface/cmap
 
 type Mode* = tuple[cxx: bool, std, fallback: string]
 

@@ -4,13 +4,13 @@
 
 import std/[atomics, os, osproc, strutils, typedthreads]
 import unittest2
-import logos_sdk/[cbor, hash, pins]
-import logos_sdk/iface/surface
-import logos_sdk/base/perthread
+import logos_sdk_common/[cbor, hash, pins]
+import logos_sdk_common/iface/surface
+import logos_sdk_common/base/perthread
 import logos_sdk/codegen/nimgen
-from logos_sdk/iface/outcome as oc import nil
-import logos_sdk/testing/specdata, ./support/genfixtures
-import logos_sdk/testing/testdirs
+from logos_sdk_common/iface/outcome as oc import nil
+import logos_sdk_common/testing/specdata, ./support/genfixtures
+import logos_sdk_common/testing/testdirs
 import
   logos_sdk/testing/generated/[meter_module_types, sensor_module_types],
   ./generated/[recursive_types, demo_types]
@@ -43,7 +43,6 @@ suite "ifc.nim-types: generated modules (D29)":
     check primary == mirror("IFC/3.9.1.module.cddl")
     check interfaces.len == 0
     check supporting.len == 0
-    check generatedStorageFetchRoot().get == readFile(storageFetchRootPath)
 
   test "every generated module carries the provisional stamp of the pinned spec":
     let stamp = "PROVISIONAL (spec " & SpecRevision[0 .. 7] & ")"
@@ -409,7 +408,7 @@ suite "ifc.nim-types: lcn-gen kit with a configuration (DECISIONS I87) [IMPL]":
       "tuner_module_kit.nim", "tuner_module_kit.exports", "tuner_module_kit.map",
     ]:
       checkpoint name
-      check readFile(dir / name) == readFile(generatedDir / name)
+      check readFile(dir / name) == readFile(kitGeneratedDir / name)
     for bad in [
       @[
         "kit",
@@ -486,7 +485,7 @@ suite "ifc.nim-types: lcn-gen kit with a configuration (DECISIONS I87) [IMPL]":
       checkpoint output
       code
 
-    let metrics = "--interface:spec/mirrors/IFC/3.9.2.interface.cddl"
+    let metrics = "--interface:" & metricsInterface
     for (module, args) in [
       ("metrics_only_module", @["--module:metrics_only_module", metrics]),
       (

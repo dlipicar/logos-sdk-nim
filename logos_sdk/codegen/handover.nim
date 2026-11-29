@@ -15,9 +15,9 @@
 {.push raises: [], gcsafe.}
 
 import results
-import ../abi/[checks, types]
-import ../iface/outcome
-import ../base/wipe
+import logos_sdk_common/abi/[checks, types]
+import logos_sdk_common/iface/outcome
+import logos_sdk_common/base/wipe
 
 type
   NodeKind* = enum

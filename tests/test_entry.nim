@@ -14,11 +14,11 @@
 when defined(posix):
   import std/[atomics, os, osproc, posix, streams, strutils]
   import unittest2
-  import logos_sdk/abi/[cstatus, types]
-  import logos_sdk/base/entry
+  import logos_sdk_common/abi/[cstatus, types]
+  import logos_sdk_common/base/entry
   import logos_sdk/codegen/[callrt, confinedrt]
   import logos_sdk/kit/rcclient
-  import logos_sdk/testing/freshthread
+  import logos_sdk_common/testing/freshthread
   import logos_sdk/testing/fixtures/[ledger_impl, meter_impl]
   import logos_sdk/testing/generated/meter_module_calls
 

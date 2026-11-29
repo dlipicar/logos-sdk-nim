@@ -11,9 +11,12 @@
 import std/[strutils, typedthreads]
 from std/os import sleep
 import unittest2
+from logos_sdk_common/base/ptrset import
+  RawPtrSet, PtrSet, init, deinit, insert, remove, contains, len
 from logos_sdk/codegen/callrt import arenaBlocks, failArenaAllocation
-from logos_sdk/kit/routes import newRouteSet, materialize, close
-import logos_sdk/testing/testroute
+from logos_sdk/kit/routes import
+  RouteSet, newRouteSet, materialize, adopt, release, close
+import logos_sdk_common/testing/testroute
 import ./support/typedharness
 import
   logos_sdk/testing/generated/
@@ -635,3 +638,78 @@ suite "ifc.calls: helpers on several threads (INTERFACE §2.8) [IMPL]":
     check shapesCalls(sharedShapes) == 2 * rounds * threads.len
     destroy(shapesModule, sharedShapes)
     destroy(meterModule, sharedMeter)
+
+suite "ifc.calls: RouteHandle and RouteSet misuse hardening [IMPL]":
+  test "RawPtrSet and PtrSet track pointers across growth and tombstone churn":
+    var s: PtrSet
+    s.init()
+    defer:
+      s.deinit()
+    check not s.insert(nil)
+    check not s.contains(nil)
+    check not s.remove(nil)
+    var buf: array[200, uint64]
+    for round in 0 ..< 4:
+      for i in 0 ..< buf.len:
+        let p = addr buf[i]
+        check s.insert(p)
+        check not s.insert(p)
+        check s.contains(p)
+      check s.len == buf.len
+      for i in 0 ..< buf.len:
+        let p = addr buf[i]
+        check s.remove(p)
+        check not s.remove(p)
+        check not s.contains(p)
+      check s.len == 0
+
+  test "standalone RouteHandle rejects double release and use-after-release":
+    check RouteHandle(nil).release().isOk
+    check PreparedCall().release().isOk
+    check RouteSet(nil).close().isOk
+    let ctx = newInstance(meterModule)
+    let r = direct(meterModule, ctx)
+    let h = wrapRoute(wrappable(r)).get
+    check invoke(h, MeterReadRequest(channel: 1)).isOk
+    check h.release().isOk
+    check routeReleases.load == 1
+    let second = h.release()
+    check second.isErr and second.error.code == ecInvalidParams
+    check routeReleases.load == 1
+    let after = invoke(h, MeterReadRequest(channel: 2))
+    check after.isErr and after.error.code == ecInvalidParams
+    r.dispose()
+    destroy(meterModule, ctx)
+
+  test "RouteSet refuses direct h.release(), duplicate adopt, cross-set release, and double close":
+    let ctx = newInstance(meterModule)
+    let r = direct(meterModule, ctx)
+    handOut = wrappable(r)
+    let s1 = newRouteSet(addr materializeBinding).get
+    let s2 = newRouteSet(addr materializeBinding).get
+    var root: ContractRoot
+    root[0] = 2
+    materializeCode.store(0)
+    let h = s1.materialize("route-hard-1", root, diag("{}")).get
+    # Duplicate adopt is ignored safely.
+    s1.adopt(h)
+    # Direct release while held by s1 is refused and leaves h live.
+    let directRel = h.release()
+    check directRel.isErr and directRel.error.code == ecInvalidParams
+    check routeReleases.load == 0
+    check invoke(h, MeterReadRequest(channel: 3)).isOk
+    # Cross-set release through s2 is refused and leaves h held by s1.
+    let wrongSet = s2.release(h)
+    check wrongSet.isErr and wrongSet.error.code == ecInvalidParams
+    check routeReleases.load == 0
+    # Releasing through s1 succeeds once; a second release is refused.
+    check s1.release(h).isOk
+    check routeReleases.load == 1
+    let again = s1.release(h)
+    check again.isErr and again.error.code == ecInvalidParams
+    check s1.close().isOk
+    let doubleClose = s1.close()
+    check doubleClose.isErr and doubleClose.error.code == ecInvalidParams
+    check s2.close().isOk
+    r.dispose()
+    destroy(meterModule, ctx)

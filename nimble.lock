@@ -83,6 +83,20 @@
       "checksums": {
         "sha1": "38d45a837f3a9d51e5851615322bf48c90f7ac69"
       }
+    },
+    "logos_sdk_common": {
+      "version": "0.1.0",
+      "vcsRevision": "d8006f6d67f0e5746e92ab98dfc67342a82f51a7",
+      "url": "https://github.com/dlipicar/logos-sdk-common",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "results",
+        "unittest2"
+      ],
+      "checksums": {
+        "sha1": "a86db8e942e6e53b3916ed0841dadda3695d5e08"
+      }
     }
   },
   "tasks": {}

@@ -280,7 +280,7 @@ are orc builds, and a refc build of either refuses every contract with a marked 
 On Linux:
 
 ```sh linux
-nim c --app:lib --mm:refc -d:noSignalHandler --import:logos_sdk/base/hostsignals \
+nim c --app:lib --mm:refc -d:noSignalHandler --import:logos_sdk_common/base/hostsignals \
   --nimMainPrefix:libcounter --passL:-Wl,--version-script=generated/counter_module_kit.map \
   -o:libcounter_module.so counter_impl.nim
 ```
@@ -288,7 +288,7 @@ nim c --app:lib --mm:refc -d:noSignalHandler --import:logos_sdk/base/hostsignals
 On macOS:
 
 ```sh macos
-nim c --app:lib --mm:refc -d:noSignalHandler --import:logos_sdk/base/hostsignals \
+nim c --app:lib --mm:refc -d:noSignalHandler --import:logos_sdk_common/base/hostsignals \
   --nimMainPrefix:libcounter --passL:-Wl,-exported_symbols_list,generated/counter_module_kit.exports \
   --passL:-Wl,-install_name,@rpath/libcounter_module.dylib -o:libcounter_module.dylib counter_impl.nim
 ```
@@ -296,7 +296,7 @@ nim c --app:lib --mm:refc -d:noSignalHandler --import:logos_sdk/base/hostsignals
 - `--nimMainPrefix` gives the library's Nim runtime a name of its own, distinct from the host's and
   from every other library's.
 - `-d:noSignalHandler` leaves the host's signal handlers alone (G340); the kit warns without it.
-- `--import:logos_sdk/base/hostsignals` records the host's `SIGPIPE` disposition before chronos sets
+- `--import:logos_sdk_common/base/hostsignals` records the host's `SIGPIPE` disposition before chronos sets
   it, and the kit puts it back. A confined kit needs it, as does any library that imports chronos.
 - The export list makes the library export its ABI and nothing else (G341): not its `NimMain`, and not
   the C functions it carries, so two modules in one process never bind each other's copies.

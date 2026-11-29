@@ -7,6 +7,6 @@
 import chronos
 import ./kit
 import ./codegen/[confinedrt, confinedcalls]
-import ./base/hostsignals
+import logos_sdk_common/base/hostsignals
 
 export chronos, kit, confinedrt, confinedcalls, hostsignals

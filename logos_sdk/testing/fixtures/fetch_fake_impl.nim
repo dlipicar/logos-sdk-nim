@@ -16,7 +16,7 @@
 
 {.used.} # imported by the tests for the C symbols it exports
 import std/[locks, os, strutils, tables]
-import logos_sdk/crypto/blake3
+import logos_sdk_common/crypto/blake3
 import ../generated/fetch_fake_module_kit
 
 const

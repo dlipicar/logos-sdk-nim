@@ -17,10 +17,11 @@ when defined(posix):
   import std/[atomics, locks, os, strutils, tempfiles]
   import unittest2
   import results
-  import logos_sdk/abi/types
-  import logos_sdk/base/entry
-  import logos_sdk/kit/rc_types
-  import logos_sdk/testing/[kitbuild, standin]
+  import logos_sdk_common/abi/types
+  import logos_sdk_common/base/entry
+  import logos_sdk_common/contracts/rc_types
+  import logos_sdk/testing/kitbuild
+  import logos_sdk_common/testing/standin
   import
     logos_sdk/testing/generated/
       [ledger_module_types, meter_module_types, watch_module_types]

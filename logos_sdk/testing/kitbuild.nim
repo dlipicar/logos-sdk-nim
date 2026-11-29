@@ -29,7 +29,9 @@
 import std/[compilesettings, os, osproc, strutils]
 when defined(posix):
   import std/posix
-import ./testdirs
+import ./kitdirs
+
+export kitdirs
 
 const
   kitMm* =
@@ -150,8 +152,8 @@ proc kitTreeOf*(suite: string): KitTree =
   ## fixtures, and the build directory under the working directory, the suite's repository.
   let tests = suite.parentDir
   KitTree(
-    sources: @[tests / "kit", fixtureDir],
-    generated: @[tests / "generated", generatedDir],
+    sources: @[tests / "kit", kitFixtureDir],
+    generated: @[tests / "generated", kitGeneratedDir],
     build: absolutePath("build" / "kit-dylib"),
   )
 
@@ -272,7 +274,7 @@ proc buildKitLibraryIn*(
     "--hints:off",
     "--mm:" & mm,
     "-d:noSignalHandler",
-    "--import:logos_sdk/base/hostsignals",
+    "--import:logos_sdk_common/base/hostsignals",
   ]
   when defined(release):
     args.add("-d:release")

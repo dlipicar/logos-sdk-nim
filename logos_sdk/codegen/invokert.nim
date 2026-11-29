@@ -44,10 +44,11 @@
 {.push raises: [], gcsafe.}
 
 import results
-import ../cbor
-import ../abi/[checks, types]
-import ../base/perthread
-import ./[callrt, kitrt, nimrt]
+import logos_sdk_common/cbor
+import logos_sdk_common/abi/[checks, types]
+import logos_sdk_common/base/perthread
+import ./[callrt, kitrt]
+import logos_sdk_common/codegen/nimrt
 
 export results, cbor, checks, types, perthread, callrt, kitrt, nimrt
 

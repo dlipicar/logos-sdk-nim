@@ -3,7 +3,7 @@
 strict = true
 scanned = ["logos_sdk", "logos_sdk.nim", "lcn_gen.nim", "tests", "tools"]
 search_paths = [""]
-required_layers = ["sdk_base", "sdk_binding", "sdk_testing", "sdk_tests"]
+required_layers = ["sdk_binding", "sdk_testing", "sdk_tests"]
 
 kit_facade = [
   "logos_sdk/kit.nim",
@@ -12,7 +12,7 @@ kit_facade = [
 ]
 kit_forbidden = [
   "logos_sdk/kit/rcclient.nim",
-  "logos_sdk/kit/rc_types.nim",
+  "logos_sdk_common/contracts/rc_types",
 ]
 confined_facade = ["logos_sdk/confined.nim"]
 
@@ -22,7 +22,6 @@ testing_importers = [
 ]
 
 [layers]
-sdk_base = ["logos_sdk/"]
 sdk_binding = [
   "logos_sdk.nim",
   "logos_sdk/kit.nim",

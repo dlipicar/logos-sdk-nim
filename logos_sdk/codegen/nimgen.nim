@@ -37,17 +37,17 @@
 {.push raises: [].}
 
 import std/[algorithm, sequtils, sets, strutils, tables]
-import ../base/hex
-import ../hash/hashinput
-import ../pins
-import ../commitment
-import ../iface/accept
-import ./[nimrt, sdkroot]
+import logos_sdk_common/base/hex
+import logos_sdk_common/hash/hashinput
+import logos_sdk_common/pins
+import logos_sdk_common/commitment
+import logos_sdk_common/iface/accept
+import logos_sdk_common/codegen/[nimrt, sdkroot]
 
 type
   NimOptions* = object
     importPrefix*: string
-      ## How the output imports this library: `SdkImportRoot` by default, or a
+      ## How the output imports the common library: `CommonImportRoot` by default, or a
       ## relative path ending in the library's directory.
     schemaAccessor*: string
       ## When set, the module also exports a template of this name that returns
@@ -883,7 +883,7 @@ func stamp(): string =
   "PROVISIONAL (spec " & SpecRevision[0 .. 7] & ")"
 
 proc commonNimModule*(
-    opts = NimOptions(importPrefix: SdkImportRoot)
+    opts = NimOptions(importPrefix: CommonImportRoot)
 ): Result[string, string] =
   ## The Nim types of the pinned common schema (INTERFACE §5.1):
   ## `codegen/common_types.nim`.
@@ -954,7 +954,7 @@ proc typesOf(
   )
 
 proc nimModule*(
-    s: ContractSet, opts = NimOptions(importPrefix: SdkImportRoot), system = false
+    s: ContractSet, opts = NimOptions(importPrefix: CommonImportRoot), system = false
 ): Result[string, string] =
   ## The Nim types and codecs of one accepted set (every document's
   ## declarations). The module embeds the documents and reloads them at start.
@@ -982,7 +982,7 @@ proc nimModule*(
   typesOf(s.documents, name, schema, opts.importPrefix)
 
 proc nimModule*(
-    b: ModuleBinding, opts = NimOptions(importPrefix: SdkImportRoot), system = false
+    b: ModuleBinding, opts = NimOptions(importPrefix: CommonImportRoot), system = false
 ): Result[string, string] =
   ## [DECISIONS G339] The Nim types and codecs of an interface-only module
   ## binding (INTERFACE l.2833-2835): its interfaces' and supporting schemas'

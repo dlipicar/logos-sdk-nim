@@ -37,9 +37,10 @@
 {.push raises: [].}
 
 import std/[sequtils, strutils, tables]
-import ../pins
-import ../iface/[accept, cmap, surface]
-import ./[cmirror, nimgen, sdkroot]
+import logos_sdk_common/pins
+import logos_sdk_common/iface/[accept, cmap, surface]
+import logos_sdk_common/codegen/[cmirror, sdkroot]
+import ./nimgen
 
 type CallsOptions* = object
   importPrefix*: string ## how the output imports this library (`NimOptions`)

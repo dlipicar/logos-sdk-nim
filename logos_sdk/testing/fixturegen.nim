@@ -1,37 +1,41 @@
-## How a committed lcn-gen test output is described and made [IMPL]: the machinery `genfixtures`
-## (the SDK's fixtures) and `genfixtures_core` (core's) share. The C headers are there for the
-## kit's C harness (typed_harness.c), which the kit tests compile.
+## How a committed lcn-gen Nim output is described and made [IMPL]: the machinery `genfixtures`
+## (the SDK's fixtures) and `genfixtures_core` (core's) share. Neutral C header and `.lcnbd`
+## fixture machinery lives in `logos_sdk_common/testing/fixturegen_common`.
 
 import std/[os, sequtils, strutils]
 import results
-import logos_sdk/iface/[accept, cmap]
-import logos_sdk/codegen/[callsgen, hostgen, kitgen, nimgen, sdkroot]
-import ./testdirs
+import logos_sdk_common/iface/accept
+import logos_sdk_common/codegen/sdkroot
+import logos_sdk_common/testing/[fixturegen_common, testdirs]
+import logos_sdk/codegen/[callsgen, kitgen, nimgen]
+import ./kitdirs
 
-export testdirs
+export fixturegen_common, testdirs, kitdirs
 
-proc generatedHome(file: string): string =
-  ## The directory a generated file of the SDK's belongs to.
+proc kitGeneratedHome*(file: string): string =
+  ## The directory a generated Nim fixture file of `logos-sdk-nim` belongs to.
   if file.startsWith("demo") or file.startsWith("metrics_provider") or
       file.startsWith("quiet_module") or file.startsWith("recursive_types") or
       file.startsWith("metrics_only_module") or file.startsWith("gauge_module") or
       file.startsWith("tally_module") or file.startsWith("idle_module"):
     sdkGeneratedDir
   else:
-    generatedDir
+    kitGeneratedDir
 
-proc homeOf*(home, file: string): string =
-  ## `home` when the fixture names one, else where the SDK keeps `file`.
+proc kitHomeOf*(home, file: string): string =
+  ## `home` when the fixture names one, else where `logos-sdk-nim` keeps `file`.
   if home.len > 0:
     home
   else:
-    generatedHome(file)
+    kitGeneratedHome(file)
 
-const fixturePrefix* = SdkImportRoot
+const
+  fixturePrefix* = SdkImportRoot
+  commonFixturePrefix* = CommonImportRoot
 
 type NimFixture* = object
   module*: string ## the file's name
-  home*: string ## its directory; none: the SDK's (`homeOf`)
+  home*: string ## its directory; none: the SDK's (`kitHomeOf`)
   primary*: string ## none: an interface-only binding (`binding`)
   interfaces*, supporting*: seq[string]
   binding*: string
@@ -61,6 +65,7 @@ proc kitOptionsOf(f: NimFixture): Result[KitOptions, string] =
   try:
     var opts = KitOptions(
       importPrefix: fixturePrefix,
+      commonImportPrefix: commonFixturePrefix,
       confined: f.confined,
       asyncApi: f.asyncApi,
       encodedResponses: f.encodedResponses,
@@ -127,7 +132,7 @@ proc generated*(f: NimFixture): Result[string, string] =
     kitModule(b, opts, f.system)
   elif f.primary.len == 0:
     let (b, _) = ?fixtureBinding(f)
-    nimModule(b, NimOptions(importPrefix: fixturePrefix), f.system)
+    nimModule(b, NimOptions(importPrefix: commonFixturePrefix), f.system)
   elif f.calls:
     let (set, _) = ?fixtureSet(f)
     callsModule(set, CallsOptions(importPrefix: fixturePrefix), f.system)
@@ -135,40 +140,9 @@ proc generated*(f: NimFixture): Result[string, string] =
     let (set, _) = ?fixtureSet(f)
     nimModule(
       set,
-      NimOptions(importPrefix: fixturePrefix, documentsAccessor: f.documents),
+      NimOptions(importPrefix: commonFixturePrefix, documentsAccessor: f.documents),
       f.system,
     )
 
-type HeaderFixture* = object
-  header*: string ## the file's name
-  home*: string ## its directory; none: the SDK's (`homeOf`)
-  primary*: string ## none: `logos_types.h`
-  interfaces*, supporting*: seq[string]
-  calls*: bool ## the call helpers' header (`callsHeader`)
-  runtime*: bool ## `logos_runtime.h` (RUNTIME §13)
-
-proc generated*(f: HeaderFixture): Result[string, string] =
-  ## The header lcn-gen makes for `f` now.
-  if f.runtime:
-    return ok(logosRuntimeHeader())
-  if f.primary.len == 0:
-    return ok(logosTypesHeader())
-  try:
-    let set = ?acceptContractSet(
-      readFile(f.primary),
-      f.interfaces.mapIt(readFile(it)),
-      f.supporting.mapIt(readFile(it)),
-      AcceptOptions(),
-    )
-    if f.calls:
-      callsHeader(set.cSchemaSet)
-    else:
-      contractHeader(set.cSchemaSet)
-  except IOError as e:
-    err(e.msg)
-
-proc fixturePath*(f: HeaderFixture): string =
-  homeOf(f.home, f.header) / f.header
-
 proc fixturePath*(f: NimFixture): string =
-  homeOf(f.home, f.module) / f.module
+  kitHomeOf(f.home, f.module) / f.module

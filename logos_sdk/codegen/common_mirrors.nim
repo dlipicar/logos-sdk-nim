@@ -6,8 +6,9 @@
 #!fmt: off
 {.push raises: [], gcsafe.}
 
-import logos_sdk/codegen/[callrt, nimrt]
-import logos_sdk/base/perthread
+import logos_sdk/codegen/callrt
+import logos_sdk_common/codegen/nimrt
+import logos_sdk_common/base/perthread
 
 export callrt, nimrt
 

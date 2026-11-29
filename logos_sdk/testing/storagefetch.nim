@@ -11,9 +11,9 @@
 
 import std/[locks, monotimes, os, times, typedthreads]
 import results
-import logos_sdk/abi/types
-import logos_sdk/base/entry
-import logos_sdk/crypto/blake3
+import logos_sdk_common/abi/types
+import logos_sdk_common/base/entry
+import logos_sdk_common/crypto/blake3
 import logos_sdk/contracts/generated/lcn_NS_storage_fetch_calls
 
 export lcn_NS_storage_fetch_calls
