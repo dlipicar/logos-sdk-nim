@@ -57,6 +57,7 @@ import logos_sdk_common/iface/[accept, outcome, payload]
 import logos_sdk_common/abi/[types, checks]
 import logos_sdk_common/base/[entry, libvisibility, perthread, utf8clip, wipe]
 import ./handover
+import ../kit/remotereg
 import logos_sdk_common/codegen/nimrt
 
 export results, outcome, types, payload, nimrt, handover, entry
@@ -80,6 +81,9 @@ type
       ## its dispatcher's context carry, never its context's address; else nil
     confinedPublish: ConfinedPublishFn
     dispatch: Dispatcher ## where its route handles' callbacks run (G339)
+    remotes: pointer
+      ## the instance's `connect_remote` bindings (`kit/remotereg`), ended with
+      ## the instance (IFC-0503, IFC-0504); nil outside a kit's init
 
   ModuleInit* = object
     ## What `initModule` receives. The state directory and configuration are
@@ -278,6 +282,16 @@ proc moduleServices*(input: ptr LogosModuleInitInput): ModuleServices =
     invocationAccess: input.invocationAccess,
   )
 
+proc withRemotes*(s: ModuleServices, registry: pointer): ModuleServices =
+  ## `s` with the registry of the instance's `connect_remote` bindings
+  ## (`kit/remotereg.newRegistry`).
+  result = s
+  result.remotes = registry
+
+proc remoteRegistry*(s: ModuleServices): pointer =
+  ## The registry `kit/remote` acquires bindings into, or nil.
+  s.remotes
+
 proc withConfined*(
     s: ModuleServices,
     confined, gate: pointer,
@@ -372,13 +386,20 @@ proc kitInit*(
   outContext[] = nil
   checkInitInput(input, declaresEvents).isOkOr:
     return failureResult(failure(error.code, error.reason))
-  let init = moduleInit(input, moduleServices(input))
+  let remotes = newRegistry()
+  if remotes == nil:
+    return failureResult(moduleError("out of memory for the module context"))
+  let init = moduleInit(input, moduleServices(input).withRemotes(remotes))
   # The C allocator, not Nim's: `_MODULE_destroy` may free the context on
   # another thread after this one has exited.
   let c = cast[ptr KitContext](cMalloc(csize_t(sizeof(KitContext))))
   if c == nil:
+    endRegistry(remotes)
     return failureResult(moduleError("out of memory for the module context"))
   let instance = create(init).valueOr:
+    # [SPEC INTERFACE l.3892; IFC-0504] Every binding it acquired, released
+    # before the failure returns.
+    endRegistry(remotes)
     cFree(c)
     return failureResult(error)
   c[] = KitContext(services: init.services, instance: instance)
@@ -392,6 +413,9 @@ proc kitDestroy*(module: ptr LogosModuleContext, dispose: DisposeFn) =
     return
   let c = module.context
   dispose(c.instance)
+  # [SPEC INTERFACE l.3891, l.2005; IFC-0503] What the author left: every
+  # remote call and binding, released once before this returns.
+  endRegistry(c.services.remotes)
   cFree(c)
 
 const ResponseHeader = 16

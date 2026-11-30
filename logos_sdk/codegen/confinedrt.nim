@@ -118,6 +118,7 @@ import logos_sdk_common/abi/[checks, types]
 import logos_sdk_common/iface/[outcome, payload]
 import logos_sdk_common/base/[perthread, testhooks, wipe]
 import ./[handover, kitrt]
+import ../kit/remotereg
 
 when defined(posix):
   import std/posix
@@ -1827,6 +1828,9 @@ proc freeContext(ctx: ptr ConfinedObj) =
   # [DECISIONS G440] First: a post from now on finds the slot cleared, and one
   # in progress, which holds the slot's lock, ends before this goes on.
   gateClose(ctx.gate)
+  # [SPEC INTERFACE l.3891-3892, l.2005; IFC-0503, IFC-0504] Both threads are
+  # joined: every remote call and binding the instance left, released once.
+  endRegistry(ctx.services.remoteRegistry)
   deinitLock(ctx.lock)
   deinitLock(ctx.pubLock)
   deinitCond(ctx.pubCond)
@@ -1881,8 +1885,14 @@ proc confinedInit*(
     ctx.signal.closeUnregistered()
     freeContext(ctx)
     return failureResult(moduleError("the post gate has no free slot"))
-  ctx.services =
-    moduleServices(input).withConfined(ctx, ctx.gate, queuePublish, postTask)
+  let remotes = newRegistry()
+  if remotes == nil:
+    ctx.signal.closeUnregistered()
+    freeContext(ctx)
+    return failureResult(moduleError("out of memory for the module context"))
+  ctx.services = moduleServices(input)
+    .withConfined(ctx, ctx.gate, queuePublish, postTask)
+    .withRemotes(remotes)
   try:
     when defined(lcnTestHooks):
       if failingAt(2):
