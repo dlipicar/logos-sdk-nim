@@ -1,6 +1,6 @@
 # Package
 
-version = "0.2.0"
+version = "0.2.1"
 author = "Dario Gabriel Lipicar"
 description =
   "Logos Core layer 1 (Nim): the module kit, typed call helpers, Nim emitters, and lcn-gen"
@@ -24,7 +24,7 @@ when (NimbleMajor, NimbleMinor) < (0, 26):
 requires "nim >= 2.2.14 & < 2.3.0"
 requires "results >= 0.5.0 & < 0.6.0"
 requires "chronos >= 4.4.0 & < 4.5.0"
-requires "https://github.com/dlipicar/logos-sdk-common >= 0.1.0 & < 0.2.0"
+requires "https://github.com/dlipicar/logos-sdk-common >= 0.1.1 & < 0.2.0"
 
 import std/[algorithm, os, strutils]
 

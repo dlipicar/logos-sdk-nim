@@ -692,6 +692,17 @@ proc `probe`(
     note = "armed"
   of 31:
     m.services.poster.post(default(Entered[PostFn]), nil) # dies: a null callback
+  of 32:
+    var ordered = true
+    for i in 1 ..< m.seen.len:
+      if m.seen[i] != m.seen[i - 1] + 1:
+        ordered = false
+        break
+    let first = (if m.seen.len > 0: m.seen[0] else: 0'u64)
+    let last = (if m.seen.len > 0: m.seen[^1] else: 0'u64)
+    note =
+      "count=" & $m.seen.len & " first=" & $first & " last=" & $last & " ordered=" &
+      $ordered & " end=" & m.endNote & " off=" & $m.offThread
   else:
     discard
   ok(LedgerProbeResponse(value: request.value, thread: threadNumber(), note: note))

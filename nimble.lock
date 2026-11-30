@@ -85,8 +85,8 @@
       }
     },
     "logos_sdk_common": {
-      "version": "0.1.0",
-      "vcsRevision": "d8006f6d67f0e5746e92ab98dfc67342a82f51a7",
+      "version": "0.1.1",
+      "vcsRevision": "eb32c53dffb48226453629ddfbc28c9abf655368",
       "url": "https://github.com/dlipicar/logos-sdk-common",
       "downloadMethod": "git",
       "dependencies": [
@@ -95,7 +95,7 @@
         "unittest2"
       ],
       "checksums": {
-        "sha1": "a86db8e942e6e53b3916ed0841dadda3695d5e08"
+        "sha1": "7779b262638ff54dbbefc2b19580cc259a1fe47a"
       }
     }
   },

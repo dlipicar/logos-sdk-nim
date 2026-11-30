@@ -1352,6 +1352,35 @@ suite "confined kit: consumer helpers on the module thread (DECISIONS G339)":
     ledgerDestroy(shared)
     shared = nil
 
+  test "[IMPL-DECISION G339] P1: the default 1024 delivery bound ends the subscription on the 1025th queued event":
+    shared = openLedger()
+    check probe(shared, 10)[1].note == "subscribed"
+    # No probe(16): exercises DefaultMaxDeliveries = 1024 directly.
+    probeHook = holdHook
+    gate.store(true)
+    gateEntered.store(false)
+    var t: Thread[int]
+    createThread(t, holder, 0)
+    while not gateEntered.load:
+      sleep(1)
+    # Deliver 1024 events (100..1123 avoids ledger's 98/99 handler-rule triggers)
+    for i in 100'u64 .. 1123'u64:
+      deliver(i)
+    check fakeUnsubscribes.load == 0
+    deliver(1124'u64) # 1025th queued event: ends the subscription from inside delivery
+    deliver(1125'u64) # nothing to deliver to
+    check fakeUnsubscribes.load == 1
+    check fakeUnsubscribesInside.load == 1
+    gate.store(false)
+    joinThread(t)
+    let summary = probe(shared, 32)[1].note
+    checkpoint summary
+    check summary == "count=1024 first=100 last=1123 ordered=true end=MODULE_ERROR off=0"
+    check probe(shared, 11)[1].note == "ok"
+    check fakeUnsubscribes.load == 1
+    ledgerDestroy(shared)
+    shared = nil
+
   test "[IMPL-DECISION G339] a delivery on the module thread itself is queued, never run inline; an unsubscription drops what is queued for it":
     shared = openLedger()
     check probe(shared, 10)[1].note == "subscribed"

@@ -79,6 +79,7 @@ let
       packages = {
         inherit (t) nim nph spectrace;
         lcn-common = t.lcnCommon;
+        lcn-conform = logos-sdk-common.packages.${system}.lcn-conform;
         lcn-gen = lcnGen;
       };
       apps = logos-sdk-common.apps.${system} // {

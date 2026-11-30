@@ -23,6 +23,8 @@ const
   ledgerDocument* = fixtureDir / "ledger_module.cddl"
   watchDocument* = fixtureDir / "watch_module.cddl"
     ## the stand-in's plain-kit consumer of `meter_module` (SDK-2a, I181)
+  conformProbeInterface* = fixtureDir / "conform_probe.cddl"
+    ## `lcn-conform` fixture probe interface (SDK-2b, G130)
   confinedSensorDir* = sdkGeneratedDir & "/confined"
     ## [DECISIONS G338] the §3.9.2 sensor as a confined kit with
     ## `_MODULE_async_api`, beside the plain one under testing/generated
@@ -226,6 +228,19 @@ const nimFixtures* = [
     documents: "watchDocuments",
   ),
   NimFixture(module: "watch_module_kit.nim", primary: watchDocument, kit: true),
+  NimFixture(
+    module: "conform_probe_module_types.nim",
+    binding: "conform_probe_module",
+    interfaces: @[conformProbeInterface],
+  ),
+  NimFixture(
+    module: "conform_probe_module_kit.nim",
+    binding: "conform_probe_module",
+    interfaces: @[conformProbeInterface],
+    kit: true,
+    confined: true,
+    asyncApi: true,
+  ),
 ]
 
 type ExportFixture* = object
@@ -260,6 +275,8 @@ const exportFixtures* = [
   ExportFixture(kit: "idle_module_kit.nim", kind: elGnu),
   ExportFixture(kit: "watch_module_kit.nim", kind: elDarwin),
   ExportFixture(kit: "watch_module_kit.nim", kind: elGnu),
+  ExportFixture(kit: "conform_probe_module_kit.nim", kind: elDarwin),
+  ExportFixture(kit: "conform_probe_module_kit.nim", kind: elGnu),
 ]
 
 proc fixtureName(f: ExportFixture): string =
