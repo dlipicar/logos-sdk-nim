@@ -31,11 +31,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796034960,
-        "narHash": "sha256-HzDfH/pbsE+Xd0oPP5FVQEFII6JgAhHNp2qzZzbCv7M=",
+        "lastModified": 1796037027,
+        "narHash": "sha256-b8ARM0PVpbuypb4+buq9lEDW7Mh0akNExgam3fL543s=",
         "owner": "dlipicar",
         "repo": "logos-sdk-common",
-        "rev": "13fa001bc6eea188faf1db8495262405f5fb0ffb",
+        "rev": "f99f545d8ac485f69cb35db4285f9a51cb19c073",
         "type": "github"
       },
       "original": {
