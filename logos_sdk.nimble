@@ -1,7 +1,7 @@
 # Package
 
-version = "0.2.5"
-author = "Dario Gabriel Lipicar"
+version = "0.2.6"
+author = "Logos Core Team"
 description =
   "Logos Core layer 1 (Nim): the module kit, typed call helpers, Nim emitters, and lcn-gen"
 license = "MIT OR Apache-2.0"
