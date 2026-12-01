@@ -1,6 +1,6 @@
 # Package
 
-version = "0.2.4"
+version = "0.2.5"
 author = "Dario Gabriel Lipicar"
 description =
   "Logos Core layer 1 (Nim): the module kit, typed call helpers, Nim emitters, and lcn-gen"
