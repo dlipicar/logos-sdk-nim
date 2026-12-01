@@ -11,7 +11,7 @@
       flake = false;
     };
     logos-sdk-common = {
-      url = "github:dlipicar/logos-sdk-common";
+      url = "github:logos-co/logos-sdk-common";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.nixpkgs-nph.follows = "nixpkgs-nph";
       inputs.logos-lips.follows = "logos-lips";
