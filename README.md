@@ -49,5 +49,5 @@ nix run .#bump -- /path/to/logos-sdk-nim
 ## Documentation
 
 - [docs/MODULE-KIT.md](docs/MODULE-KIT.md) — writing Nim modules with `lcn-gen kit` and `lcn-gen calls`.
-- [docs/ABI.md](docs/ABI.md) — C ABI and generated header layout.
-- [docs/CONFORMANCE.md](docs/CONFORMANCE.md) — conformance claims and verification.
+- [logos-sdk-common](https://github.com/logos-co/logos-sdk-common) — the C ABI headers and their generators.
+- [logos-core-nim's docs/CONFORMANCE.md](https://github.com/logos-co/logos-core-nim/blob/master/docs/CONFORMANCE.md) — conformance claims and verification, this repository's (`conformance/`) included.
