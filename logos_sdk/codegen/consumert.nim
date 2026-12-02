@@ -206,6 +206,7 @@ type
       ## owner's state lock
     dead: bool ## unsubscribed; under the owner's state lock
     closing: bool ## under the owner's state lock: an unsubscription has begun
+    claimed: bool ## under `regLock`: an `unsubscribe` of it is running
     helperEnded: bool
       ## under the owner's state lock: ended at a full delivery queue (P1),
       ## already unsubscribed from the binding
@@ -240,13 +241,21 @@ type
   PreparedCall* = object ## A prepared asynchronous call; `release` it once.
     p: ptr CallObj
 
+  SubFrame = object ## One handler running on this thread, on its stack.
+    sub: ptr SubObj
+    outer: ptr SubFrame
+
+  CallFrame = object ## One completion running on this thread, on its stack.
+    call: ptr CallObj
+    outer: ptr CallFrame
+
 const MaxNesting = 32
   ## Distinct handles whose callbacks can be active on one thread at once.
 
 var
   activeHandles {.threadvar.}: array[MaxNesting, tuple[h: RouteHandle, n: int]]
-  currentSub {.threadvar.}: ptr SubObj
-  currentCall {.threadvar.}: ptr CallObj
+  subFrames {.threadvar.}: ptr SubFrame ## the innermost first
+  callFrames {.threadvar.}: ptr CallFrame ## the innermost first
   bindingEndOf {.threadvar.}: ptr LogosRuntimeControlBinding
     ## The binding whose subscription-end callback runs on this thread.
   keptLock: Lock
@@ -287,6 +296,41 @@ proc insideCallback(h: RouteHandle): bool =
       return true
   false
 
+proc insideCallbackOf*(h: RouteHandle): bool =
+  ## Whether a handler or end callback of `h` runs on this thread, where `h`
+  ## cannot be released (l.1485).
+  insideCallback(h)
+
+proc isCurrent(s: ptr SubObj): bool =
+  ## Whether the innermost handler on this thread is one of `s`.
+  subFrames != nil and subFrames.sub == s
+
+proc insideCompletion(c: ptr CallObj): bool =
+  ## Whether a completion of `c` runs on this thread, at any depth.
+  var f = callFrames
+  while f != nil:
+    if f.call == c:
+      return true
+    f = f.outer
+  false
+
+proc insideCompletionOf*(c: PreparedCall): bool =
+  ## Whether the completion of `c` runs on this thread, where `c` cannot be
+  ## released (l.2043): also when another call's completion is nested in it.
+  not c.p.isNil and insideCompletion(c.p)
+
+proc insideHandlerOf*(b: BindingEvents): bool =
+  ## Whether a handler of one of `b`'s subscriptions runs on this thread inside
+  ## the binding's own delivery. A confined kit's handlers never do (G339).
+  if b.isNil or b.dispatch.confined:
+    return false
+  var f = subFrames
+  while f != nil:
+    if f.sub.kind == okBinding and f.sub.binding == b:
+      return true
+    f = f.outer
+  false
+
 proc insideBindingEnd*(rc: ptr LogosRuntimeControlBinding): bool =
   ## Whether the subscription-end callback of `rc` runs on this thread, where no
   ## operation through `rc` may be made (l.1480).
@@ -320,6 +364,13 @@ func refusedInEnd(): InvocationFailure =
   failure(
     ecNotReady,
     "an operation through the Runtime Control binding from its subscription-end callback (INTERFACE l.1480)",
+  )
+
+func refusedInHandler*(): InvocationFailure =
+  ## `close` of a binding's subscriptions from one of their handlers.
+  failure(
+    ecNotReady,
+    "closing a Runtime Control binding's subscriptions from one of their handlers",
   )
 
 proc freeHandle(h: RouteHandle) {.gcsafe, raises: [].}
@@ -594,10 +645,10 @@ proc runEvent(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
     let h = if s.kind == okRoute: s.handle else: nil
     if h != nil:
       enterCallback(h)
-    let outer = currentSub
-    currentSub = s
+    var frame = SubFrame(sub: s, outer: subFrames)
+    subFrames = addr frame
     s.deliver(s, (if e.len == 0: nil else: e.dataOf), csize_t(e.len))
-    currentSub = outer
+    subFrames = frame.outer
     if h != nil:
       leaveCallback(h)
   if e.len > 0:
@@ -640,10 +691,10 @@ proc runDone(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
   let c = cast[ptr CallObj](cast[uint](t) - uint(offsetOf(CallObj, doneTask)))
   var st = readCopy(c.status)
   if not drop and not c.released:
-    let outer = currentCall
-    currentCall = c
+    var frame = CallFrame(call: c, outer: callFrames)
+    callFrames = addr frame
     c.complete(c, st, c.data, csize_t(c.len), LogosResponseOwner())
-    currentCall = outer
+    callFrames = frame.outer
   wipeError(st)
   if c.data != nil:
     secureZero(c.data, c.len)
@@ -743,10 +794,10 @@ proc onEventCb(
   let h = if s.kind == okRoute: s.handle else: nil
   if h != nil:
     enterCallback(h)
-  let outer = currentSub
-  currentSub = s
+  var frame = SubFrame(sub: s, outer: subFrames)
+  subFrames = addr frame
   s.deliver(s, data, len)
-  currentSub = outer
+  subFrames = frame.outer
   if h != nil:
     leaveCallback(h)
   leaveFrame(s)
@@ -1003,11 +1054,15 @@ proc close*(
   ## `_MODULE_init`, the end registration's state is kept, since the Runtime
   ## suppresses the binding's end callbacks only before `_MODULE_destroy`
   ## (l.1954); it then holds no subscription. The first failure is returned;
-  ## the rest are still unsubscribed.
+  ## the rest are still unsubscribed. Refused NOT_READY, with nothing changed,
+  ## from the binding's end callback and from a handler of one of `b`'s
+  ## subscriptions, whose frame still needs `b`.
   if b.isNil:
     return ok()
   if insideBindingEnd(b.rc):
     return err(refusedInEnd())
+  if insideHandlerOf(b):
+    return err(refusedInHandler())
   var first = Result[void, InvocationFailure].ok()
   acquire(b.stateLock)
   b.closing = true
@@ -1169,7 +1224,7 @@ proc unsubscribeConfined(s: ptr SubObj): Result[void, InvocationFailure] =
   ## the binding's thread (INTERFACE l.1416-1419). Marked closing first, so a
   ## delivery still arriving is dropped; a subscription ended at the bound is
   ## already unsubscribed from the binding, and its unsubscription is OK.
-  let own = currentSub == s
+  let own = s.isCurrent
   var h: RouteHandle = nil
   if s.kind == okRoute:
     h = s.handle
@@ -1200,31 +1255,53 @@ proc unsubscribeConfined(s: ptr SubObj): Result[void, InvocationFailure] =
   dropSub(s)
   ok()
 
-proc unsubscribe*(sub: Subscription): Result[void, InvocationFailure] =
-  ## [SPEC INTERFACE l.1416-1437] From the subscription's own handler, a
-  ## self-unsubscription: deactivates without waiting, and the state goes when
-  ## the handler returns. From anywhere else, an external one: waits for running
-  ## handlers, then frees the state. A subscription the binding ended
-  ## unsubscribes with OK (l.1482).
-  let s = sub.p
-  if s.isNil:
-    return err(failure(ecInvalidParams, "a null subscription"))
+proc claim(s: ptr SubObj): Result[RouteHandle, InvocationFailure] =
+  ## Admits one `unsubscribe` of `s` at a time, and keeps `s` valid until
+  ## `unclaim`: while `s` is live its handle is not freed, and the handle's
+  ## reference taken here keeps it so when another thread releases it. No
+  ## reference is taken inside a callback of the handle, whose release waits for
+  ## that callback. The result is the handle to drop, or nil. A binding's
+  ## subscriptions are freed by `close`, which runs alone.
   acquire(regLock)
-  let live = liveSubs.contains(s)
-  release(regLock)
-  if not live:
+  if not liveSubs.contains(s):
+    release(regLock)
     writeDiagnostic(
       "[logos-sdk] misuse: unsubscribe of already-unsubscribed or released Subscription"
     )
     return
       err(failure(ecInvalidParams, "subscription already unsubscribed or released"))
-  if s.dispatcherOf.confined:
-    return unsubscribeConfined(s)
+  if s.claimed:
+    release(regLock)
+    return err(
+      failure(ecNotReady, "another unsubscription of the same subscription is running")
+    )
+  var held: RouteHandle = nil
+  if s.kind == okRoute and not insideCallback(s.handle):
+    if not liveHandles.contains(s.handle):
+      release(regLock)
+      writeDiagnostic(
+        "[logos-sdk] misuse: unsubscribe on already-released or unknown RouteHandle"
+      )
+      return err(failure(ecInvalidParams, "route handle already released"))
+    held = s.handle
+    discard held.refs.fetchAdd(1, moRelaxed)
+  s.claimed = true
+  release(regLock)
+  ok(held)
+
+proc unclaim(s: ptr SubObj) =
+  ## A failed unsubscription: `s` is as it was (INTERFACE l.1428), and may be
+  ## unsubscribed again.
+  acquire(regLock)
+  s.claimed = false
+  release(regLock)
+
+proc unsubscribePlain(s: ptr SubObj): Result[void, InvocationFailure] =
   case s.kind
   of okRoute:
     let h = s.handle
     if insideCallback(h):
-      if currentSub != s:
+      if not s.isCurrent:
         return err(refused("unsubscribing another subscription"))
       let st = readStatus(h.route.vtable.unsubscribe(addr h.route, s.id))
       if st.isErr:
@@ -1242,7 +1319,7 @@ proc unsubscribe*(sub: Subscription): Result[void, InvocationFailure] =
     let b = s.binding
     if insideBindingEnd(b.rc):
       return err(refusedInEnd())
-    let own = currentSub == s
+    let own = s.isCurrent
     let st = readStatus(b.rc.vtable.unsubscribe(b.rc, s.id))
     if st.isErr:
       return err(toFailure(st.error, "unsubscribe"))
@@ -1251,6 +1328,28 @@ proc unsubscribe*(sub: Subscription): Result[void, InvocationFailure] =
     else:
       dropSub(s)
     ok()
+
+proc unsubscribe*(sub: Subscription): Result[void, InvocationFailure] =
+  ## [SPEC INTERFACE l.1416-1437] From the subscription's own handler, a
+  ## self-unsubscription: deactivates without waiting, and the state goes when
+  ## the handler returns. From anywhere else, an external one: waits for running
+  ## handlers, then frees the state. A subscription the binding ended
+  ## unsubscribes with OK (l.1482). One unsubscription of a subscription runs
+  ## at a time: a second one is refused NOT_READY while the first runs, and
+  ## INVALID_PARAMS once it succeeded.
+  let s = sub.p
+  if s.isNil:
+    return err(failure(ecInvalidParams, "a null subscription"))
+  let held = ?claim(s)
+  result =
+    if s.dispatcherOf.confined:
+      unsubscribeConfined(s)
+    else:
+      unsubscribePlain(s)
+  if result.isErr:
+    unclaim(s)
+  if held != nil:
+    dropHandleRef(held)
 
 func id*(sub: Subscription): LogosSubscriptionId =
   if sub.p.isNil: 0'u64 else: sub.p.id
@@ -1306,10 +1405,10 @@ proc onCompleteCb(
     discard c.dispatch.post(c.dispatch.context, addr c.doneTask)
     return
   var st = checkCompletion(status, response, len, owner)
-  let outer = currentCall
-  currentCall = c
+  var frame = CallFrame(call: c, outer: callFrames)
+  callFrames = addr frame
   c.complete(c, st, response, len, owner)
-  currentCall = outer
+  callFrames = frame.outer
   wipeError(st)
 
 proc completeTyped[R](
@@ -1575,7 +1674,7 @@ proc releaseCallImpl(
       "[logos-sdk] misuse: release of already-released or unknown PreparedCall"
     )
     return err(failure(ecInvalidParams, "prepared call already released"))
-  if currentCall == c.p:
+  if insideCompletion(c.p):
     release(regLock)
     return err(
       failure(

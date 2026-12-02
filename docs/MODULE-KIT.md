@@ -256,7 +256,9 @@ The same file serves plain and confined modules.
   takes Runtime Control events.
 - **The handler rule** (INTERFACE l.1934-1940). Inside a handler or end callback of a handle, the same
   thread's operations on that handle answer NOT_READY, except the running handler unsubscribing itself.
-  So does `release` from a call's own completion. Other threads wait their turn.
+  So does `release` from a call's own completion. `close(set)` is refused the same way, with nothing
+  released, from a callback of anything the set holds. Other threads wait their turn. Two threads
+  unsubscribing one subscription: the second is refused.
 - **Confined mode.** Pass the kit's dispatcher (`newRouteSet(services)` does): every handler, end
   callback and completion then runs on the module thread, never on the delivering thread. At most 1024
   events wait for your handlers at once (`setDeliveryBound` lowers it). A delivery that finds the queue

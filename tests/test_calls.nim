@@ -15,7 +15,7 @@ from logos_sdk_common/base/ptrset import
   RawPtrSet, PtrSet, init, deinit, insert, remove, contains, len
 from logos_sdk/codegen/callrt import arenaBlocks, failArenaAllocation
 from logos_sdk/kit/routes import
-  RouteSet, newRouteSet, materialize, adopt, release, close
+  RouteSet, newRouteSet, materialize, adopt, release, close, subscribe
 import logos_sdk_common/testing/testroute
 import ./support/typedharness
 import
@@ -713,3 +713,277 @@ suite "ifc.calls: RouteHandle and RouteSet misuse hardening [IMPL]":
     check s2.close().isOk
     r.dispose()
     destroy(meterModule, ctx)
+
+# Unsubscription and close, from several threads and from inside a callback ---------
+#
+# An event route: `wrappable`'s handle, whose `subscribe` keeps the latest handler
+# for `deliverTo`, and whose `unsubscribe` is counted and may wait in the binding.
+
+type EventSlot = object
+  handler: LogosEventHandler
+  user: pointer
+
+var
+  routeSlot, bindingSlot: EventSlot
+  unsubscribes: Atomic[int]
+  unsubscribeCode: Atomic[int32] ## what `unsubscribe` returns
+  holdUnsubscribe: Atomic[bool] ## `unsubscribe` waits while this is set
+  unsubscribing: Atomic[int] ## threads inside the binding's `unsubscribe`
+
+proc eventSubscribe(
+    route: ptr LogosRouteHandle,
+    eventName: cstring,
+    handler: LogosEventHandler,
+    userData: pointer,
+    outId: ptr LogosSubscriptionId,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    routeSlot = EventSlot(handler: handler, user: userData)
+  outId[] = 1
+  LogosResult()
+
+proc eventUnsubscribe(
+    route: ptr LogosRouteHandle, id: LogosSubscriptionId
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  unsubscribes += 1
+  unsubscribing += 1
+  while holdUnsubscribe.load:
+    sleep(1)
+  unsubscribing -= 1
+  LogosResult(code: CErrorCode(unsubscribeCode.load))
+
+proc bindingSubscribe(
+    binding: ptr LogosRuntimeControlBinding,
+    eventName: cstring,
+    handler: LogosEventHandler,
+    userData: pointer,
+    outId: ptr LogosSubscriptionId,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    bindingSlot = EventSlot(handler: handler, user: userData)
+  outId[] = 2
+  LogosResult()
+
+proc bindingUnsubscribe(
+    binding: ptr LogosRuntimeControlBinding, id: LogosSubscriptionId
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  LogosResult()
+
+proc bindingObserveEnd(
+    binding: ptr LogosRuntimeControlBinding,
+    handler: LogosSubscriptionEndHandler,
+    userData: pointer,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  LogosResult()
+
+type CallSlot = object
+  callbacks: LogosAsyncCallbacks
+  state: int
+
+var callSlots: array[2, CallSlot]
+
+proc slotSubmit(call: ptr LogosAsyncCall) {.cdecl, gcsafe, raises: [].} =
+  let c = cast[ptr CallSlot](call.state)
+  c.callbacks.complete(
+    c.callbacks.userData,
+    LogosResult(code: CErrorCode(ord(ecCancelled))),
+    nil,
+    0,
+    LogosResponseOwner(),
+  )
+
+proc slotNoop(call: ptr LogosAsyncCall) {.cdecl, gcsafe, raises: [].} =
+  discard
+
+var
+  slotVtable = LogosAsyncCallVtable(
+    abiVersion: AsyncCallAbiVersion,
+    structSize: csize_t(sizeof(LogosAsyncCallVtable)),
+    submit: slotSubmit,
+    cancel: slotNoop,
+    release: slotNoop,
+  )
+  nextSlot: int
+
+proc slotPrepare(
+    route: ptr LogosRouteHandle,
+    m: cstring,
+    params: ptr UncheckedArray[uint8],
+    paramsLen: csize_t,
+    options: ptr LogosAsyncOptions,
+    callbacks: ptr LogosAsyncCallbacks,
+    outCall: ptr LogosAsyncCall,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  ## A call that completes CANCELLED inside `submit`.
+  {.cast(gcsafe).}:
+    let c = addr callSlots[nextSlot]
+    inc nextSlot
+    c.callbacks = callbacks[]
+    outCall[] = LogosAsyncCall(vtable: addr slotVtable, state: c)
+  LogosResult()
+
+proc eventRoute(r: ptr TestRoute): LogosRouteHandle =
+  result = wrappable(r)
+  wrappedVtable.subscribe = eventSubscribe
+  wrappedVtable.unsubscribe = eventUnsubscribe
+  wrappedVtable.prepareCall = slotPrepare
+  unsubscribes.store(0)
+  unsubscribeCode.store(0)
+  holdUnsubscribe.store(false)
+  unsubscribing.store(0)
+  nextSlot = 0
+
+proc deliverTo(slot: EventSlot) =
+  var data = encode(MeterChangedEvent()).get
+  slot.handler(
+    "meter.changed_event",
+    cast[ptr UncheckedArray[uint8]](addr data[0]),
+    csize_t(data.len),
+    slot.user,
+  )
+
+proc ignoreEvent(event: MeterChangedEvent, user: pointer) {.nimcall, gcsafe.} =
+  discard
+
+var
+  attempts: array[2, Atomic[int32]] ## each thread's result, as an error code
+  sharedSub: Subscription
+
+proc unsubscribeFrom(i: int) {.thread.} =
+  {.cast(gcsafe).}:
+    let r = sharedSub.unsubscribe()
+  attempts[i].store(
+    if r.isOk:
+      0'i32
+    else:
+      int32(ord(r.error.code))
+  )
+
+var
+  closing: RouteSet
+  closeCode: Atomic[int32]
+  closeCalls: Atomic[int]
+
+proc closeInside() {.gcsafe.} =
+  {.cast(gcsafe).}:
+    let r = closing.close()
+  closeCalls += 1
+  closeCode.store(
+    if r.isOk:
+      0'i32
+    else:
+      int32(ord(r.error.code))
+  )
+
+proc closeOnEvent(event: MeterChangedEvent, user: pointer) {.nimcall, gcsafe.} =
+  closeInside()
+
+proc closeOnDone(
+    outcome: Result[MeterReadResponse, InvocationFailure], user: pointer
+) {.nimcall, gcsafe.} =
+  closeInside()
+
+proc submitNested(
+    outcome: Result[MeterReadResponse, InvocationFailure], user: pointer
+) {.nimcall, gcsafe.} =
+  ## Completes by submitting the call `user` points at, whose completion runs
+  ## inside this one.
+  cast[ptr PreparedCall](user)[].submit()
+
+suite "ifc.calls: unsubscription from several threads, close from inside a callback (INTERFACE §2.5; review E7, E8) [IMPL]":
+  setup:
+    let r {.used.} = newRoute(rmGive, response = diag("{}"))
+    closeCalls.store(0)
+    closeCode.store(-1)
+
+  test "two threads unsubscribe one subscription: one reaches the binding and succeeds, the other is refused":
+    let h = wrapRoute(eventRoute(r)).get
+    sharedSub = subscribe(h, MeterChangedEvent, ignoreEvent).get
+    holdUnsubscribe.store(true)
+    var threads: array[2, Thread[int]]
+    createThread(threads[0], unsubscribeFrom, 0)
+    while unsubscribing.load == 0:
+      sleep(1)
+    # The first is inside the binding, holding the handle's operation lock.
+    attempts[1].store(-1)
+    createThread(threads[1], unsubscribeFrom, 1)
+    for _ in 0 ..< 200: # it returns at once, or waits for the first's lock
+      if attempts[1].load != -1:
+        break
+      sleep(1)
+    holdUnsubscribe.store(false)
+    joinThreads(threads)
+    check attempts[0].load == 0
+    check attempts[1].load == int32(ord(ecNotReady))
+    check unsubscribes.load == 1
+    let again = sharedSub.unsubscribe()
+    check again.isErr and again.error.code == ecInvalidParams
+    check unsubscribes.load == 1
+    check h.release().isOk
+    r.dispose()
+
+  test "a failed unsubscription leaves the subscription as it was, to be unsubscribed again":
+    let h = wrapRoute(eventRoute(r)).get
+    let sub = subscribe(h, MeterChangedEvent, ignoreEvent).get
+    unsubscribeCode.store(int32(ord(ecTransport)))
+    let failed = sub.unsubscribe()
+    check failed.isErr and failed.error.code == ecTransport
+    unsubscribeCode.store(0)
+    check sub.unsubscribe().isOk
+    check unsubscribes.load == 2
+    check h.release().isOk
+    r.dispose()
+
+  test "a route set closed from a held handle's handler is refused and stays whole":
+    handOut = eventRoute(r)
+    let s = newRouteSet(addr materializeBinding).get
+    closing = s
+    materializeCode.store(0)
+    var root: ContractRoot
+    let h = s.materialize("route-close-1", root, diag("{}")).get
+    discard subscribe(h, MeterChangedEvent, closeOnEvent).get
+    deliverTo(routeSlot)
+    check closeCalls.load == 1
+    check closeCode.load == int32(ord(ecNotReady))
+    check routeReleases.load == 0
+    # The handle is still held, and the set still closes, releasing it once.
+    check invoke(h, MeterReadRequest(channel: 1)).failureOf.code != ecInvalidParams
+    check s.close().isOk
+    check routeReleases.load == 1
+    r.dispose()
+
+  test "a route set closed from a held call's completion is refused, also when another completion is nested in it":
+    handOut = eventRoute(r)
+    let s = newRouteSet(addr materializeBinding).get
+    closing = s
+    materializeCode.store(0)
+    var root: ContractRoot
+    let h = s.materialize("route-close-2", root, diag("{}")).get
+    var inner = prepareInvoke(h, MeterReadRequest(channel: 1), closeOnDone).get
+    let outer =
+      prepareInvoke(h, MeterReadRequest(channel: 1), submitNested, addr inner).get
+    s.adopt(outer) # `inner` is not the set's: only the outer completion refuses
+    outer.submit()
+    check closeCalls.load == 1
+    check closeCode.load == int32(ord(ecNotReady))
+    check inner.release().isOk
+    check s.close().isOk
+    check routeReleases.load == 1
+    r.dispose()
+
+  test "a route set closed from a handler of its Runtime Control subscription is refused and stays whole":
+    var vtable = materializeVtable
+    vtable.subscribe = bindingSubscribe
+    vtable.unsubscribe = bindingUnsubscribe
+    vtable.observeSubscriptionEnd = bindingObserveEnd
+    var binding = LogosRuntimeControlBinding(vtable: addr vtable, state: addr rcState)
+    let s = newRouteSet(addr binding).get
+    closing = s
+    check subscribe(s, "meter.changed_event", MeterChangedEvent, closeOnEvent).isOk
+    deliverTo(bindingSlot)
+    check closeCalls.load == 1
+    check closeCode.load == int32(ord(ecNotReady))
+    deliverTo(bindingSlot) # still subscribed
+    check closeCalls.load == 2
+    check s.close().isOk
+    r.dispose()
