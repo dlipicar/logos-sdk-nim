@@ -1,10 +1,14 @@
-## The typed subscriptions of `codegen/consumert` and a delivery that does not
-## decode as the event's type (DECISIONS G339; INTERFACE l.1472, l.1479): with
-## `onInvalid` it is told there, and without it the subscription ends with
-## MODULE_ERROR, once, and no later handler begins.
+## The typed subscriptions of `codegen/consumert` against a binding that does what
+## a conforming one seldom or never does:
 ##
-## A conforming binding never delivers such an event (l.1412, l.3087), so the
-## route handle and the Runtime Control binding here are fakes that hand the test
+## - **it delivers an event that does not decode** (DECISIONS G339; INTERFACE
+##   l.1472, l.1479; l.1412 and l.3087 forbid it): with `onInvalid` it is told
+##   there, and without it the subscription ends with MODULE_ERROR, once, and no
+##   later handler begins;
+## - **it refuses an unsubscription** (G339; INTERFACE l.1422, l.1428): the
+##   subscription goes on as if none had been asked for.
+##
+## The route handle and the Runtime Control binding are fakes that hand the test
 ## the handler the kit registered, and the confined cases' module thread is a
 ## queue the test runs by hand.
 
@@ -22,6 +26,8 @@ var
   subEnd: LogosSubscriptionEndHandler
   subEndUser: pointer
   unsubscribes: int ## at the binding
+  refusals: int ## of the next unsubscriptions at the binding
+  during: proc() {.nimcall, gcsafe, raises: [].} ## runs inside one of them, once
   state: int
 
 proc keep(
@@ -42,6 +48,13 @@ proc keepEnd(h: LogosSubscriptionEndHandler, user: pointer): LogosResult =
 proc countUnsubscribe(): LogosResult =
   {.cast(gcsafe).}:
     inc unsubscribes
+    if during != nil:
+      let run = during
+      during = nil
+      run()
+    if refusals > 0:
+      dec refusals
+      return LogosResult(code: CErrorCode(ord(ecNotReady)))
   LogosResult()
 
 proc rCall(
@@ -162,10 +175,14 @@ const
 
 # The confined cases' module thread ----------------------------------------------------------
 
-var tasks: seq[ptr TaskNode]
+var
+  tasks: seq[ptr TaskNode]
+  full: bool ## no room for another event
 
 proc post(context: pointer, task: ptr TaskNode): bool {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
+    if full and task.counted:
+      return false
     tasks.add task
   true
 
@@ -213,6 +230,9 @@ proc onInvalid(
 proc reset() =
   got = Got(unsubInEnd: -1)
   unsubscribes = 0
+  refusals = 0
+  during = nil
+  full = false
   tasks.setLen(0)
 
 proc route(d = Dispatcher()): RouteHandle =
@@ -313,3 +333,154 @@ suite "a delivery that does not decode":
     check sub.unsubscribe().isOk
     check h.release().isOk
     runTasks()
+
+# An unsubscription the binding refuses ---------------------------------------------------
+
+proc deliverGood() {.nimcall, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    try:
+      deliver(Good)
+    except Exception:
+      discard
+
+proc deliverToFull() {.nimcall, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    full = true
+    deliverGood()
+    full = false
+
+var theSub: Subscription
+
+proc unsubscribeNow() {.nimcall, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    got.unsubInEnd = if theSub.unsubscribe().isOk: 0 else: 1
+
+suite "an unsubscription the binding refuses":
+  setup:
+    reset()
+
+  test "[IMPL-DECISION G339] the subscription goes on, and the next one asks the binding again":
+    let h = route()
+    let sub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    refusals = 1
+    check sub.unsubscribe().error.code == ecNotReady
+    deliver(Good)
+    check got.events == 1
+    check sub.unsubscribe().isOk
+    check unsubscribes == 2
+    check got.ends == 0
+    check h.release().isOk
+
+  test "[IMPL-DECISION G339] a confined kit: what arrived during it runs, in order":
+    let h = route(Dispatcher(post: post))
+    let sub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    deliver(Good)
+    refusals = 1
+    during = deliverGood
+    check sub.unsubscribe().error.code == ecNotReady
+    deliver(Good)
+    check got.events == 0
+    runTasks()
+    check got.events == 3
+    check got.ends == 0
+    check sub.unsubscribe().isOk
+    check unsubscribes == 2
+    check h.release().isOk
+    runTasks()
+    check got.events == 3
+
+  test "[IMPL-DECISION G339] a confined kit: the same for a Runtime Control event":
+    let b = newBindingEvents(addr control, Dispatcher(post: post))
+    let sub = b.subscribeTyped(Changed, MeterChangedEvent, onChanged, onEnd).tryGet
+    refusals = 1
+    during = deliverGood
+    check sub.unsubscribe().error.code == ecNotReady
+    runTasks()
+    check got.events == 1
+    check sub.unsubscribe().isOk
+    check unsubscribes == 2
+    check b.close().isOk
+    runTasks()
+
+  test "[IMPL-DECISION G339] a confined kit: what arrived during one that succeeds is dropped":
+    let h = route(Dispatcher(post: post))
+    let sub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    deliver(Good)
+    during = deliverGood
+    check sub.unsubscribe().isOk
+    runTasks()
+    check got.events == 0
+    check h.release().isOk
+    runTasks()
+
+  test "[IMPL-DECISION G339] a confined kit: the queue filled during it, so the subscription ends after what was queued":
+    let h = route(Dispatcher(post: post))
+    let sub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    deliver(Good)
+    refusals = 1
+    during = deliverToFull
+    check sub.unsubscribe().error.code == ecNotReady
+    check unsubscribes == 2 # the second is the helper's
+    deliver(Good) # after the one that was lost
+    runTasks()
+    check got.events == 1
+    check got.ends == 1
+    check got.reason == ecModule
+    check got.unsubInEnd == ord(ecNotReady)
+    check sub.unsubscribe().isOk
+    check unsubscribes == 2
+    check h.release().isOk
+    runTasks()
+
+  test "[IMPL-DECISION G339] a confined kit: the queue filled during one that succeeds, and nothing is reported":
+    let h = route(Dispatcher(post: post))
+    let sub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    during = deliverToFull
+    check sub.unsubscribe().isOk
+    check unsubscribes == 1
+    runTasks()
+    check got.ends == 0
+    check h.release().isOk
+    runTasks()
+
+  test "[IMPL-DECISION G339] a confined kit: one refused at the full queue is asked for again by the caller's":
+    let h = route(Dispatcher(post: post))
+    let sub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    refusals = 1
+    deliverToFull()
+    check unsubscribes == 1
+    runTasks()
+    check got.ends == 1
+    refusals = 1
+    check sub.unsubscribe().error.code == ecNotReady
+    deliver(Good) # the binding still has it; no handler begins
+    runTasks()
+    check got.events == 0
+    check sub.unsubscribe().isOk
+    check unsubscribes == 3
+    check h.release().isOk
+    runTasks()
+
+  test "[IMPL-DECISION G339] a confined kit: refused at the full queue after the caller's was OK, the state stays for the binding":
+    let h = route(Dispatcher(post: post))
+    theSub = h.subscribe(MeterChangedEvent, onChanged, onEnd).tryGet
+    refusals = 1
+    during = unsubscribeNow # as the module thread does while the helper asks
+    deliverToFull()
+    check got.unsubInEnd == 0
+    check unsubscribes == 1
+    runTasks()
+    deliver(Good) # a sanitizer run sees a freed state here
+    runTasks()
+    check got.events == 0
+    check got.ends == 0
+    check h.release().isOk
+    runTasks()
+
+  test "[IMPL-DECISION G339] the close of a Runtime Control binding's subscriptions keeps the state of one it refused":
+    let b = newBindingEvents(addr control)
+    discard b.subscribeTyped(Changed, MeterChangedEvent, onChanged, onEnd).tryGet
+    refusals = 1
+    check b.close().error.code == ecNotReady
+    deliver(Good) # a sanitizer run sees a freed state here
+    check got.events == 0

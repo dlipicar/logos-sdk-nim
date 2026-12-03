@@ -103,8 +103,11 @@
 ## module thread an unsubscription, even from the subscription's own handler,
 ## and a release are external to the binding, whose callbacks run elsewhere
 ## (l.1416-1419, l.1434): the subscription or handle is marked closing first,
-## so a delivery still arriving is dropped, and what is queued for it is
-## dropped when its turn comes; its state goes with the last of them. A
+## and what is queued for it is dropped when its turn comes; its state goes with
+## the last of them. A delivery that arrives while an unsubscription runs is
+## queued too: the module thread is inside that call, so nothing runs before its
+## outcome is known. After OK the event is dropped; after a failure it runs, in
+## order, since the subscription is still the caller's (l.1421-1422, l.1428). A
 ## prepared call released before its queued completion ran never completes.
 ## Use these on the module thread only.
 ##
@@ -186,7 +189,11 @@ type
     registered: bool
     stateLock: Lock ## the subscription list; never held across a binding call
     subs: ptr SubObj
-    nextKept: ptr BindingObj ## in `kept`, once closed with its registration kept
+    nextKept: ptr BindingObj
+      ## in `kept`, once closed with its registration kept or `held`
+    held: bool
+      ## under `stateLock`: the binding refused an unsubscription, so it still has
+      ## that subscription's user data
     dispatch: Dispatcher ## as a handle's
     closing: bool ## under `stateLock`
     pending: int ## under `stateLock`
@@ -194,6 +201,12 @@ type
 
   BindingEvents* = ptr BindingObj
     ## The typed subscriptions of one Runtime Control binding; `close` it once.
+
+  HelperCall = enum ## The unsubscription at the binding behind `helperEnded`.
+    hcNone
+    hcRunning
+    hcDone
+    hcFailed ## the binding still has the subscription and its user data
 
   OwnerKind = enum
     okRoute
@@ -216,11 +229,15 @@ type
       ## handler and end frames running, and tasks queued for it; under the
       ## owner's state lock
     dead: bool ## unsubscribed; under the owner's state lock
-    closing: bool ## under the owner's state lock: an unsubscription has begun
+    closing: bool ## under the owner's state lock: an unsubscription is running
+    lost: bool
+      ## under the owner's state lock: while one ran, a delivery found the queue
+      ## full. After its failure the subscription ends (G339)
     claimed: bool ## under `regLock`: an `unsubscribe` of it is running
     helperEnded: bool
       ## under the owner's state lock: ended at a full delivery queue (P1), or at a
-      ## queued delivery that did not decode; already unsubscribed from the binding
+      ## queued delivery that did not decode
+    helper: HelperCall ## under the owner's state lock
     undecoded: bool
       ## under the owner's state lock: a delivery did not decode and nothing was
       ## told, so no later handler begins
@@ -274,7 +291,8 @@ var
     ## The binding whose subscription-end callback runs on this thread.
   keptLock: Lock
   kept: ptr BindingObj
-    ## Registrations kept past a failed initialization, still reachable.
+    ## Bindings' states the Runtime may still use: a registration kept past a
+    ## failed initialization, or a subscription it would not end. Still reachable.
   regLock: Lock
   liveHandles: RawPtrSet
   liveCalls: RawPtrSet
@@ -535,10 +553,13 @@ proc markDead(s: ptr SubObj) =
 
 proc dropSub(s: ptr SubObj) =
   ## An external unsubscription returned OK, or a subscription never became
-  ## active: frees the state unless an end frame still runs.
+  ## active: frees the state unless an end frame still runs. While the helper's
+  ## unsubscription runs the state stays in the owner's list: if that fails, the
+  ## owner's end frees it (`endByHelper`).
   let l = s.stateLock
   acquire(l[])
-  unlinkLocked(s)
+  if s.helper != hcRunning:
+    unlinkLocked(s)
   s.dead = true
   let gone = s.frames == 0
   release(l[])
@@ -547,6 +568,16 @@ proc dropSub(s: ptr SubObj) =
   release(regLock)
   if gone:
     freeSub(s)
+
+proc keepSubLocked(s: ptr SubObj) =
+  ## Under the owner's state lock: the binding refused to end `s`, which the
+  ## caller is done with, so it still has `s` as its user data (INTERFACE
+  ## l.1436-1437). No handler of `s` begins, and its state stays in the owner's
+  ## list until the owner goes.
+  s.dead = true
+  inc s.frames # never given back
+  if s.kind == okBinding:
+    s.binding.held = true
 
 proc findLive(lock: ptr Lock, first: ptr SubObj, id: LogosSubscriptionId): ptr SubObj =
   ## The live subscription with `id`, its frame counted; nil if none.
@@ -577,7 +608,17 @@ proc freeHandle(h: RouteHandle) =
   deinitLock(h.stateLock)
   deallocShared(h)
 
+proc keepBinding(b: BindingEvents) =
+  acquire(keptLock)
+  b.nextKept = kept
+  kept = b
+  release(keptLock)
+
 proc freeBinding(b: BindingEvents) =
+  if b.held:
+    # A Runtime Control binding has no release that would end the subscription.
+    keepBinding(b)
+    return
   acquire(b.stateLock)
   let first = b.subs
   b.subs = nil
@@ -754,20 +795,37 @@ proc endByHelper(s: ptr SubObj, d: Dispatcher) =
   ## l.1424-1426), and the report follows the events already queued. At a delivery
   ## that did not decode it runs on the module thread, external to the binding,
   ## whose own callbacks never wait for that thread.
+  ##
+  ## While the caller's own unsubscription runs, a full queue only marks the loss:
+  ## `unsubscribeConfined` ends the subscription if that fails.
+  ##
+  ## The binding may refuse this unsubscription. The subscription ends all the
+  ## same, but the binding keeps its user data (INTERFACE l.1436-1437), so the
+  ## caller's `unsubscribe` asks again, and a state that one already dropped stays
+  ## until its owner goes.
   let l = s.stateLock
   acquire(l[])
+  if s.closing:
+    s.lost = true
   let first = not s.helperEnded and not s.dead and not s.closing
   if first:
     s.helperEnded = true
+    s.helper = hcRunning
     inc s.frames # for the end report
   release(l[])
   if not first:
     return
-  case s.kind
-  of okRoute:
-    discard s.handle.route.vtable.unsubscribe(addr s.handle.route, s.id)
-  of okBinding:
-    discard s.binding.rc.vtable.unsubscribe(s.binding.rc, s.id)
+  let st =
+    case s.kind
+    of okRoute:
+      readStatus(s.handle.route.vtable.unsubscribe(addr s.handle.route, s.id))
+    of okBinding:
+      readStatus(s.binding.rc.vtable.unsubscribe(s.binding.rc, s.id))
+  acquire(l[])
+  s.helper = if st.isOk: hcDone else: hcFailed
+  if st.isErr and s.dead:
+    keepSubLocked(s)
+  release(l[])
   if not queueEnd(s, d, CErrorCode(ord(ecModule))):
     leaveFrame(s)
 
@@ -775,11 +833,12 @@ proc queueEvent(
     s: ptr SubObj, d: Dispatcher, data: ptr UncheckedArray[uint8], len: csize_t
 ) =
   ## [DECISIONS G339] A delivery to a confined kit's subscription: copied and
-  ## posted to the module thread, or, at the bound, the subscription's end.
+  ## posted to the module thread, or, at the bound, the subscription's end. One
+  ## that arrives while an unsubscription runs is queued as any other; `runEvent`
+  ## decides once that has returned.
   let l = s.stateLock
   acquire(l[])
-  let admitted =
-    not s.dead and not s.closing and not s.helperEnded and not s.ownerClosing
+  let admitted = not s.dead and not s.lost and not s.helperEnded and not s.ownerClosing
   if admitted:
     inc s.frames
     inc s.pendingOf[]
@@ -1102,20 +1161,25 @@ proc close*(
       s = s.next
     if s != nil:
       s.closing = true
-    let ended = s != nil and s.helperEnded
+    let ended = s != nil and s.helperEnded and s.helper != hcFailed
     release(b.stateLock)
     if s.isNil:
       break
     if not ended:
       let st = readStatus(b.rc.vtable.unsubscribe(b.rc, s.id))
-      if st.isErr and first.isOk:
-        first = err(toFailure(st.error, "unsubscribe"))
+      if st.isErr:
+        if first.isOk:
+          first = err(toFailure(st.error, "unsubscribe"))
+        acquire(b.stateLock)
+        keepSubLocked(s)
+        release(b.stateLock)
+        acquire(regLock)
+        discard liveSubs.remove(s)
+        release(regLock)
+        continue
     dropSub(s)
   if keepRegistration and b.registered:
-    acquire(keptLock)
-    b.nextKept = kept
-    kept = b
-    release(keptLock)
+    keepBinding(b)
     return first
   acquire(b.stateLock)
   let later = b.pending > 0
@@ -1281,9 +1345,11 @@ proc subscribeTyped*[E](
 proc unsubscribeConfined(s: ptr SubObj): Result[void, InvocationFailure] =
   ## [DECISIONS G339] On a confined kit's module thread: external to the
   ## binding even from the subscription's own handler, whose frame is not on
-  ## the binding's thread (INTERFACE l.1416-1419). Marked closing first, so a
-  ## delivery still arriving is dropped; a subscription ended at the bound is
-  ## already unsubscribed from the binding, and its unsubscription is OK.
+  ## the binding's thread (INTERFACE l.1416-1419). A failure changes nothing
+  ## (l.1428): deliveries queued meanwhile still run, or, when one found the
+  ## queue full, the subscription ends with MODULE_ERROR after them. A
+  ## subscription ended at the bound is already unsubscribed from the binding,
+  ## and its unsubscription is OK; the binding is asked again if it had refused.
   let own = s.isCurrent
   var h: RouteHandle = nil
   if s.kind == okRoute:
@@ -1295,7 +1361,7 @@ proc unsubscribeConfined(s: ptr SubObj): Result[void, InvocationFailure] =
   let l = s.stateLock
   acquire(l[])
   s.closing = true
-  let ended = s.helperEnded
+  let ended = s.helperEnded and s.helper != hcFailed
   release(l[])
   var st = Result[void, AbiFailure].ok()
   if not ended:
@@ -1305,12 +1371,16 @@ proc unsubscribeConfined(s: ptr SubObj): Result[void, InvocationFailure] =
         readStatus(h.route.vtable.unsubscribe(addr h.route, s.id))
       of okBinding:
         readStatus(s.binding.rc.vtable.unsubscribe(s.binding.rc, s.id))
-  if h != nil and not own:
-    h.endOperation()
   if st.isErr:
     acquire(l[])
     s.closing = false
+    let lost = s.lost
     release(l[])
+    if lost:
+      endByHelper(s, s.dispatcherOf)
+  if h != nil and not own:
+    h.endOperation()
+  if st.isErr:
     return err(toFailure(st.error, "unsubscribe"))
   dropSub(s)
   ok()
