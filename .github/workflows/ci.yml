@@ -38,9 +38,11 @@ jobs:
           - os: macos-latest
             group: msan
     # The org's self-hosted runners, as logos-co/logos-modules-release uses them: Linux x86_64 on
-    # bladerunner-linux, macOS on bladerunner-macos. Linux arm64 has no self-hosted runner and stays
-    # GitHub-hosted, and so does Windows. The matrix keeps GitHub's names, so job names do not change.
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && 'bladerunner-linux') || (matrix.os == 'macos-latest' && 'bladerunner-macos') || matrix.os }}
+    # bladerunner-linux, macOS on bladerunner-macos, Windows Server 2025 on bladerunner-windows. Linux
+    # arm64 has no self-hosted runner and stays GitHub-hosted, as does any other image a matrix names
+    # (core's windows-2022 probes, which record that version's facts). The matrices keep GitHub's
+    # names, so job names and the conditions on them do not change.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && 'bladerunner-linux') || (matrix.os == 'macos-latest' && 'bladerunner-macos') || (matrix.os == 'windows-2025' && 'bladerunner-windows') || matrix.os }}
     timeout-minutes: ${{ contains(fromJSON('["asan", "tsan", "msan"]'), matrix.group) && 150 || 90 }}
     continue-on-error: ${{ contains(fromJSON('["asan", "tsan", "msan"]'), matrix.group) && vars.SANITIZERS_BLOCKING != 'true' }}
     env:
@@ -80,9 +82,11 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         task: [test, test_refc]
     # The org's self-hosted runners, as logos-co/logos-modules-release uses them: Linux x86_64 on
-    # bladerunner-linux, macOS on bladerunner-macos. Linux arm64 has no self-hosted runner and stays
-    # GitHub-hosted, and so does Windows. The matrix keeps GitHub's names, so job names do not change.
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && 'bladerunner-linux') || (matrix.os == 'macos-latest' && 'bladerunner-macos') || matrix.os }}
+    # bladerunner-linux, macOS on bladerunner-macos, Windows Server 2025 on bladerunner-windows. Linux
+    # arm64 has no self-hosted runner and stays GitHub-hosted, as does any other image a matrix names
+    # (core's windows-2022 probes, which record that version's facts). The matrices keep GitHub's
+    # names, so job names and the conditions on them do not change.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && 'bladerunner-linux') || (matrix.os == 'macos-latest' && 'bladerunner-macos') || (matrix.os == 'windows-2025' && 'bladerunner-windows') || matrix.os }}
     timeout-minutes: 90
     env:
       TASK: ${{ matrix.task }}
@@ -119,7 +123,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025]
-    runs-on: ${{ matrix.os }}
+    # The org's self-hosted runners, as logos-co/logos-modules-release uses them: Linux x86_64 on
+    # bladerunner-linux, macOS on bladerunner-macos, Windows Server 2025 on bladerunner-windows. Linux
+    # arm64 has no self-hosted runner and stays GitHub-hosted, as does any other image a matrix names
+    # (core's windows-2022 probes, which record that version's facts). The matrices keep GitHub's
+    # names, so job names and the conditions on them do not change.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && 'bladerunner-linux') || (matrix.os == 'macos-latest' && 'bladerunner-macos') || (matrix.os == 'windows-2025' && 'bladerunner-windows') || matrix.os }}
     timeout-minutes: 90
     defaults:
       run:
