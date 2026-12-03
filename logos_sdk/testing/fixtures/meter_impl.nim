@@ -31,8 +31,27 @@
 ## any other channel `c` reads `ch<c>` with value `10 c`.
 
 {.used.} # imported by the tests for the C symbols it exports
-import std/[atomics, monotimes, os, times]
+import std/[atomics, locks, monotimes, os, times]
 import ../generated/meter_module_kit
+
+var heldFileLock: Lock
+initLock(heldFileLock)
+
+proc noteHeld(dir: string) =
+  ## [IMPL] Adds the line for one held call to `held`, one call at a time. On
+  ## Windows an append is a seek to the end and then a write, so threads that
+  ## append at once can write over each other's lines: 64 threads appending one
+  ## line each, 30 rounds on a Windows 11 VM, lost lines in every round, and none
+  ## with this lock. test_hosted_routes' P-8b (logos-core-nim) holds 64 calls and
+  ## counted 62 and 63 on windows-2025. On POSIX, `O_APPEND` writes of a line do
+  ## not overlap, so nothing changes there.
+  withLock heldFileLock:
+    try:
+      let f = open(dir / "held", fmAppend)
+      f.write("held\n")
+      f.close()
+    except CatchableError:
+      discard
 
 type Meter* = ref object
   services*: ModuleServices
@@ -98,12 +117,7 @@ proc `read`(
       held -= 1
     if c == 22 or c == 23 or c == 27:
       let dir = m.stateDir.get("/nonexistent")
-      try:
-        let f = open(dir / "held", fmAppend)
-        f.write("held\n")
-        f.close()
-      except CatchableError:
-        discard
+      noteHeld(dir)
       let opened = dir / "open"
       # [IMPL] Wall time, past every hold a test asks for: counted in 1 ms
       # sleeps, a minute was reached before test_hosted_routes C-8's timeout
