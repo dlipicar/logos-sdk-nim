@@ -79,11 +79,17 @@
           android = t.android {
             inherit nimDerivation nimSources;
             inherit (sdk) testFiles;
+            mobileList = ./tests/mobile.list;
+            packageRoots = {
+              LCN_COMMON_ROOT = logos-sdk-common.tree.nimSources;
+              LCN_SDK_NIM_ROOT = nimSources;
+            };
           };
           ios = t.ios {
             inherit (t) nim;
             inherit deps nimSources;
             inherit (sdk) testFiles;
+            mobileList = ./tests/mobile.list;
           };
         };
       bySystem = sdk.lib.forAllSystems perSystem;
@@ -130,6 +136,7 @@
           inherit system;
           package = "sdk";
           inherit (sdk) tree;
+          mobileList = ./tests/mobile.list;
           baseNimbles = [
             (logos-sdk-common.tree.root + "/${logos-sdk-common.tree.nimble}")
           ];

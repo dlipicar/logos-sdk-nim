@@ -1,0 +1,17 @@
+# Which suites run on a phone; tools/mobile.py of logos-sdk-common documents the form and checks it.
+android,ios test_calls run
+android,ios test_conform_kit skip builds its module libraries with the host's nim, when it starts
+android,ios test_consumert run
+android,ios test_describe_roundtrip run
+android,ios test_entry run
+android,ios test_kit run
+android,ios test_kit_confined run
+android,ios test_kit_dylib skip builds its module libraries with the host's nim, when it starts
+android,ios test_kit_remote run
+android,ios test_logos_names run
+android,ios test_module_kit_guide skip runs the guide's command lines, lcn-gen and nim, on the host
+android,ios test_nimgen run
+android,ios test_storage_fetch_contract run
+android,ios test_testing_bypath skip builds its module libraries with the host's nim, when it starts
+android,ios test_testing_standin skip builds its module libraries with the host's nim, when it starts
+android,ios test_wipe_kit run
