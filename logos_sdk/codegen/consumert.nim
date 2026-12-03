@@ -7,7 +7,8 @@
 ##
 ## - `subscribe(route, <Event>, onEvent, …)`, generated per event (App A.4,
 ##   l.1489), decodes each delivery with the event's checked decoder; a
-##   delivery that does not decode goes to `onInvalid`.
+##   delivery that does not decode goes to `onInvalid`, and with none set it ends
+##   the subscription (below).
 ## - `prepareInvoke(route, <Request>, onDone, …)`, generated per method, is an
 ##   asynchronous call (`prepare_call`, §2.9.1) whose completion is decoded to
 ##   the method's response type; `submit`, `cancel` and `release` act on it.
@@ -22,6 +23,16 @@
 ## MODULE_ERROR (l.1479), and a later `unsubscribe` is OK (l.1482). A
 ## registration on a handle that has already ended returns the termination code
 ## (l.1459): the wrap then fails with that code and releases the handle.
+##
+## **A delivery that does not decode** [IMPL] (DECISIONS G339). The binding validated
+## it (l.3087), so this is a fault of the types or of the binding, and it repeats. It
+## cannot be delivered and is not skipped in silence (l.1472): with no `onInvalid`
+## the subscription ends. No later handler begins, what waits behind the event is
+## dropped, one line on standard error names the event, and `onEnd` gets
+## MODULE_ERROR, once, under the rules of an end report. A confined kit's
+## subscription is unsubscribed from the binding then. Any other one's
+## `unsubscribe`, `close` or `release` does that, since it also waits for the
+## handlers another thread runs (l.1416-1419); until then a delivery is dropped.
 ##
 ## **The handler rule, by thread** (l.1424, l.1939, l.1485). While a handler or
 ## end callback of a handle runs on a thread, an operation on that handle from
@@ -208,11 +219,14 @@ type
     closing: bool ## under the owner's state lock: an unsubscription has begun
     claimed: bool ## under `regLock`: an `unsubscribe` of it is running
     helperEnded: bool
-      ## under the owner's state lock: ended at a full delivery queue (P1),
-      ## already unsubscribed from the binding
+      ## under the owner's state lock: ended at a full delivery queue (P1), or at a
+      ## queued delivery that did not decode; already unsubscribed from the binding
+    undecoded: bool
+      ## under the owner's state lock: a delivery did not decode and nothing was
+      ## told, so no later handler begins
     endTask: TaskNode ## its end report, reserved
     endReason: CErrorCode
-    endQueued: Atomic[bool]
+    endQueued: Atomic[bool] ## its one end report is queued, or runs or ran
 
   EventTask = object ## One delivery copied for the module thread.
     task: TaskNode
@@ -493,7 +507,7 @@ proc enterFrame(s: ptr SubObj): bool =
   ## Counts a running frame of a live subscription.
   let l = s.stateLock
   acquire(l[])
-  result = not s.dead
+  result = not s.dead and not s.undecoded
   if result:
     inc s.frames
   release(l[])
@@ -605,10 +619,17 @@ proc ownerReleased(s: ptr SubObj): bool =
   of okBinding: s.binding.released
 
 proc live(s: ptr SubObj): bool =
-  ## Whether a queued task of `s` still runs its handler.
+  ## Whether the end report queued for `s` still runs.
   let l = s.stateLock
   acquire(l[])
   result = not s.dead and not s.closing and not s.ownerClosing
+  release(l[])
+
+proc takesEvents(s: ptr SubObj): bool =
+  ## Whether a delivery queued for `s` still runs its handler.
+  let l = s.stateLock
+  acquire(l[])
+  result = not s.dead and not s.closing and not s.ownerClosing and not s.undecoded
   release(l[])
 
 proc finishTask(s: ptr SubObj) =
@@ -641,7 +662,7 @@ proc runEvent(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
   ## On the module thread: one queued delivery, decoded and handled.
   let e = cast[ptr EventTask](t)
   let s = e.sub
-  if not drop and s.live:
+  if not drop and s.takesEvents:
     let h = if s.kind == okRoute: s.handle else: nil
     if h != nil:
       enterCallback(h)
@@ -705,11 +726,15 @@ proc runDone(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
   if c.released:
     dropCallRef(c)
 
+proc firstEnd(s: ptr SubObj): bool =
+  ## Whether the caller's end report is the subscription's first.
+  var expected = false
+  s.endQueued.compareExchange(expected, true)
+
 proc queueEnd(s: ptr SubObj, d: Dispatcher, reason: CErrorCode): bool =
   ## Posts the subscription's one end report; a frame the caller holds goes
   ## with it. False when one was posted already.
-  var expected = false
-  if not s.endQueued.compareExchange(expected, true):
+  if not s.firstEnd:
     return false
   let l = s.stateLock
   acquire(l[])
@@ -722,10 +747,13 @@ proc queueEnd(s: ptr SubObj, d: Dispatcher, reason: CErrorCode): bool =
   discard d.post(d.context, addr s.endTask)
   true
 
-proc endAtBound(s: ptr SubObj, d: Dispatcher) =
-  ## [DECISIONS G339, P1] A delivery found the bound reached: from inside that
-  ## delivery the subscription unsubscribes, which never waits (INTERFACE
-  ## l.1424-1426), and its end report follows the events already queued.
+proc endByHelper(s: ptr SubObj, d: Dispatcher) =
+  ## [DECISIONS G339, P1] Ends a confined kit's subscription: unsubscribes it from
+  ## the binding and queues its end report. At a full queue this runs inside the
+  ## delivery that found it full, where unsubscribing never waits (INTERFACE
+  ## l.1424-1426), and the report follows the events already queued. At a delivery
+  ## that did not decode it runs on the module thread, external to the binding,
+  ## whose own callbacks never wait for that thread.
   let l = s.stateLock
   acquire(l[])
   let first = not s.helperEnded and not s.dead and not s.closing
@@ -776,7 +804,7 @@ proc queueEvent(
   if n > 0:
     secureZero(e.dataOf, n)
   deallocShared(e)
-  endAtBound(s, d)
+  endByHelper(s, d)
   finishTask(s)
 
 # Callbacks the binding runs ----------------------------------------------------------
@@ -835,7 +863,7 @@ proc onSubscriptionEndCb(
     if not queueEnd(s, h.dispatch, reason):
       leaveFrame(s)
     return
-  if s.onEnd != nil:
+  if s.onEnd != nil and s.firstEnd:
     enterCallback(h)
     s.onEnd(Subscription(p: s), codeOf(reason), s.user)
     leaveCallback(h)
@@ -854,7 +882,7 @@ proc onBindingEndCb(
     if not queueEnd(s, b.dispatch, reason):
       leaveFrame(s)
     return
-  if s.onEnd != nil:
+  if s.onEnd != nil and s.firstEnd:
     let outer = bindingEndOf
     bindingEndOf = b.rc
     s.onEnd(Subscription(p: s), codeOf(reason), s.user)
@@ -1167,6 +1195,36 @@ proc subscribeWith(
     return err(toFailure(st.error, "subscribe"))
   ok(Subscription(p: s))
 
+proc endUndecoded(s: ptr SubObj) =
+  ## [IMPL] (DECISIONS G339; INTERFACE l.1472, l.1479) From inside a delivery that
+  ## did not decode, with no `onInvalid`: the subscription ends with MODULE_ERROR.
+  let l = s.stateLock
+  acquire(l[])
+  let first = not s.undecoded
+  s.undecoded = true
+  release(l[])
+  if not first:
+    return
+  writeDiagnostic(
+    "[logos-sdk] a delivery of " & $s.event &
+      " does not decode as the event's type: its subscription ends"
+  )
+  let d = s.dispatcherOf
+  if d.confined:
+    endByHelper(s, d)
+    return
+  if s.onEnd.isNil or not s.firstEnd:
+    return
+  # As in an end callback: its own unsubscription is refused too (l.1480, l.1485).
+  let frame = subFrames
+  subFrames = frame.outer
+  let outerEnd = bindingEndOf
+  if s.kind == okBinding:
+    bindingEndOf = s.binding.rc
+  s.onEnd(Subscription(p: s), ecModule, s.user)
+  bindingEndOf = outerEnd
+  subFrames = frame
+
 proc deliverTyped[E](
     s: ptr SubObj, data: ptr UncheckedArray[uint8], len: csize_t
 ) {.nimcall, gcsafe, raises: [].} =
@@ -1181,6 +1239,8 @@ proc deliverTyped[E](
   let v = r.valueOr:
     if s.onInvalid != nil:
       s.onInvalid(Subscription(p: s), error, s.user)
+    else:
+      endUndecoded(s)
     return
   cast[EventProc[E]](s.onEvent)(v, s.user)
 
