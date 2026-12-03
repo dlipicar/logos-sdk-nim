@@ -10,7 +10,7 @@ import logos_sdk_common/base/perthread
 import logos_sdk/codegen/nimgen
 from logos_sdk_common/iface/outcome as oc import nil
 import logos_sdk_common/testing/specdata, ./support/genfixtures
-import logos_sdk_common/testing/testdirs
+import logos_sdk_common/testing/[hosttools, testdirs]
 import
   logos_sdk/testing/generated/[meter_module_types, sensor_module_types],
   ./generated/[recursive_types, demo_types]
@@ -369,74 +369,10 @@ suite "ifc.nim-types: payload depth [IMPL]":
 
 suite "ifc.nim-types: lcn-gen kit with a configuration (DECISIONS I87) [IMPL]":
   test "[CFG-0068] the command line writes the committed types, configuration types, kit and export lists (DECISIONS G341); its configuration options go together":
-    let exe = "build/tools/lcn_gen_cli"
-    let (built, code) = execCmdEx(
-      quoteShellCommand(
-        [
-          getCurrentCompilerExe(),
-          "c",
-          "--hints:off",
-          "--nimcache:build/nimcache/lcn_gen_cli",
-          "-o:" & exe,
-          "lcn_gen.nim",
-        ]
-      )
-    )
-    checkpoint built
-    check code == 0
-    let dir = "build/lcn_gen_cli"
-    removeDir(dir)
-    proc run(args: openArray[string]): int =
-      let (output, code) =
-        execCmdEx(quoteShellCommand(@[exe] & @args), options = {poStdErrToStdOut})
-      checkpoint output
-      code
-
-    check run(
-      [
-        "kit",
-        "--out:" & dir,
-        "--import-prefix:" & fixturePrefix,
-        fixtureDir / "tuner_module.cddl",
-        "--configuration:" & fixtureDir / "tuner_config.cddl",
-        "--configuration-root:tuner.config",
-        "--live-reconfiguration",
-      ]
-    ) == 0
-    for name in [
-      "tuner_module_types.nim", "tuner_module_configuration_types.nim",
-      "tuner_module_kit.nim", "tuner_module_kit.exports", "tuner_module_kit.map",
-    ]:
-      checkpoint name
-      check readFile(dir / name) == readFile(kitGeneratedDir / name)
-    for bad in [
-      @[
-        "kit",
-        fixtureDir / "tuner_module.cddl",
-        "--configuration:" & fixtureDir / "tuner_config.cddl",
-      ],
-      @["kit", fixtureDir / "tuner_module.cddl", "--configuration-root:tuner.config"],
-      @["kit", fixtureDir / "tuner_module.cddl", "--live-reconfiguration"],
-      @[
-        "nim",
-        fixtureDir / "tuner_module.cddl",
-        "--configuration:" & fixtureDir / "tuner_config.cddl",
-        "--configuration-root:tuner.config",
-      ],
-      @[
-        "kit",
-        "--out:" & dir / "x",
-        fixtureDir / "tuner_module.cddl",
-        "--configuration:" & fixtureDir / "tuner_config.cddl",
-        "--configuration-root:tuner.nothing",
-      ],
-    ]:
-      check run(bad) == 1
-    check not dirExists(dir / "x")
-
-  test "[IMPL-DECISION G433] lcn-gen --version prints the SDK's version from its nimble file":
-    let exe = "build/tools/lcn_gen_cli"
-    if not fileExists(exe):
+    when deviceTarget:
+      skipWithout "`nim`, which builds lcn-gen"
+    else:
+      let exe = "build/tools/lcn_gen_cli"
       let (built, code) = execCmdEx(
         quoteShellCommand(
           [
@@ -450,118 +386,195 @@ suite "ifc.nim-types: lcn-gen kit with a configuration (DECISIONS I87) [IMPL]":
         )
       )
       checkpoint built
-      require code == 0
-    var want = ""
-    for line in readFile("logos_sdk.nimble").splitLines:
-      if line.startsWith("version"):
-        want = line.split('"')[1]
-        break
-    let (output, code) = execCmdEx(quoteShellCommand([exe, "--version"]))
-    check code == 0
-    check want.len > 0
-    check output.strip == "lcn-gen " & want
+      check code == 0
+      let dir = "build/lcn_gen_cli"
+      removeDir(dir)
+      proc run(args: openArray[string]): int =
+        let (output, code) =
+          execCmdEx(quoteShellCommand(@[exe] & @args), options = {poStdErrToStdOut})
+        checkpoint output
+        code
+
+      check run(
+        [
+          "kit",
+          "--out:" & dir,
+          "--import-prefix:" & fixturePrefix,
+          fixtureDir / "tuner_module.cddl",
+          "--configuration:" & fixtureDir / "tuner_config.cddl",
+          "--configuration-root:tuner.config",
+          "--live-reconfiguration",
+        ]
+      ) == 0
+      for name in [
+        "tuner_module_types.nim", "tuner_module_configuration_types.nim",
+        "tuner_module_kit.nim", "tuner_module_kit.exports", "tuner_module_kit.map",
+      ]:
+        checkpoint name
+        check readFile(dir / name) == readFile(kitGeneratedDir / name)
+      for bad in [
+        @[
+          "kit",
+          fixtureDir / "tuner_module.cddl",
+          "--configuration:" & fixtureDir / "tuner_config.cddl",
+        ],
+        @["kit", fixtureDir / "tuner_module.cddl", "--configuration-root:tuner.config"],
+        @["kit", fixtureDir / "tuner_module.cddl", "--live-reconfiguration"],
+        @[
+          "nim",
+          fixtureDir / "tuner_module.cddl",
+          "--configuration:" & fixtureDir / "tuner_config.cddl",
+          "--configuration-root:tuner.config",
+        ],
+        @[
+          "kit",
+          "--out:" & dir / "x",
+          fixtureDir / "tuner_module.cddl",
+          "--configuration:" & fixtureDir / "tuner_config.cddl",
+          "--configuration-root:tuner.nothing",
+        ],
+      ]:
+        check run(bad) == 1
+      check not dirExists(dir / "x")
+
+  test "[IMPL-DECISION G433] lcn-gen --version prints the SDK's version from its nimble file":
+    when deviceTarget:
+      skipWithout "`nim`, which builds lcn-gen"
+    else:
+      let exe = "build/tools/lcn_gen_cli"
+      if not fileExists(exe):
+        let (built, code) = execCmdEx(
+          quoteShellCommand(
+            [
+              getCurrentCompilerExe(),
+              "c",
+              "--hints:off",
+              "--nimcache:build/nimcache/lcn_gen_cli",
+              "-o:" & exe,
+              "lcn_gen.nim",
+            ]
+          )
+        )
+        checkpoint built
+        require code == 0
+      var want = ""
+      for line in readFile("logos_sdk.nimble").splitLines:
+        if line.startsWith("version"):
+          want = line.split('"')[1]
+          break
+      let (output, code) = execCmdEx(quoteShellCommand([exe, "--version"]))
+      check code == 0
+      check want.len > 0
+      check output.strip == "lcn-gen " & want
 
   test "[IMPL-DECISION G339] [IFC-0880] the command line writes the interface-only, events-only, types-only and lifecycle-only kits as committed, an interface-only one only with --module":
-    let exe = "build/tools/lcn_gen_cli"
-    let (built, code) = execCmdEx(
-      quoteShellCommand(
-        [
-          getCurrentCompilerExe(),
-          "c",
-          "--hints:off",
-          "--nimcache:build/nimcache/lcn_gen_cli",
-          "-o:" & exe,
-          "lcn_gen.nim",
-        ]
+    when deviceTarget:
+      skipWithout "`nim`, which builds lcn-gen"
+    else:
+      let exe = "build/tools/lcn_gen_cli"
+      let (built, code) = execCmdEx(
+        quoteShellCommand(
+          [
+            getCurrentCompilerExe(),
+            "c",
+            "--hints:off",
+            "--nimcache:build/nimcache/lcn_gen_cli",
+            "-o:" & exe,
+            "lcn_gen.nim",
+          ]
+        )
       )
-    )
-    checkpoint built
-    check code == 0
-    let dir = "build/lcn_gen_cli_g339"
-    removeDir(dir)
-    proc run(args: openArray[string]): int =
-      let (output, code) =
-        execCmdEx(quoteShellCommand(@[exe] & @args), options = {poStdErrToStdOut})
-      checkpoint output
-      code
+      checkpoint built
+      check code == 0
+      let dir = "build/lcn_gen_cli_g339"
+      removeDir(dir)
+      proc run(args: openArray[string]): int =
+        let (output, code) =
+          execCmdEx(quoteShellCommand(@[exe] & @args), options = {poStdErrToStdOut})
+        checkpoint output
+        code
 
-    let metrics = "--interface:" & metricsInterface
-    for (module, args) in [
-      ("metrics_only_module", @["--module:metrics_only_module", metrics]),
-      (
-        "gauge_module",
+      let metrics = "--interface:" & metricsInterface
+      for (module, args) in [
+        ("metrics_only_module", @["--module:metrics_only_module", metrics]),
+        (
+          "gauge_module",
+          @[
+            "--module:gauge_module",
+            "--interface:" & gaugeInterface,
+            "--extends:" & gaugeEarlier,
+          ],
+        ),
+        ("tally_module", @[tallyDocument, metrics]),
+        ("idle_module", @["--module:idle_module"]),
+      ]:
+        checkpoint module
+        check run(@["kit", "--out:" & dir, "--import-prefix:" & fixturePrefix] & args) ==
+          0
+        for suffix in ["_types.nim", "_kit.nim", "_kit.exports", "_kit.map"]:
+          checkpoint module & suffix
+          check readFile(dir / module & suffix) ==
+            readFile(sdkGeneratedDir / module & suffix)
+      for bad in [
+        @["kit", "--out:" & dir / "x", metrics], # no primary document and no --module
+        @["nim", "--out:" & dir / "x", "--module:metrics_only_module", metrics],
         @[
+          "types",
+          "--out:" & dir / "x",
           "--module:gauge_module",
           "--interface:" & gaugeInterface,
           "--extends:" & gaugeEarlier,
         ],
-      ),
-      ("tally_module", @[tallyDocument, metrics]),
-      ("idle_module", @["--module:idle_module"]),
-    ]:
-      checkpoint module
-      check run(@["kit", "--out:" & dir, "--import-prefix:" & fixturePrefix] & args) == 0
-      for suffix in ["_types.nim", "_kit.nim", "_kit.exports", "_kit.map"]:
-        checkpoint module & suffix
-        check readFile(dir / module & suffix) ==
-          readFile(sdkGeneratedDir / module & suffix)
-    for bad in [
-      @["kit", "--out:" & dir / "x", metrics], # no primary document and no --module
-      @["nim", "--out:" & dir / "x", "--module:metrics_only_module", metrics],
-      @[
-        "types",
-        "--out:" & dir / "x",
-        "--module:gauge_module",
-        "--interface:" & gaugeInterface,
-        "--extends:" & gaugeEarlier,
-      ],
-      @[
-        "kit",
-        "--out:" & dir / "x",
-        "--module:gauge_module",
-        "--interface:" & gaugeInterface,
-        "--extends:" & metrics[12 .. ^1],
-      ], # an earlier contract no described contract extends
-    ]:
-      check run(bad) == 1
-    check not dirExists(dir / "x")
+        @[
+          "kit",
+          "--out:" & dir / "x",
+          "--module:gauge_module",
+          "--interface:" & gaugeInterface,
+          "--extends:" & metrics[12 .. ^1],
+        ], # an earlier contract no described contract extends
+      ]:
+        check run(bad) == 1
+      check not dirExists(dir / "x")
 
   test "[IMPL-DECISION G494] --encoded-response writes a pre-encoded handler only with kit --confined --async-api, for an unmarked method":
-    let exe = "build/tools/lcn_gen_cli"
-    if not fileExists(exe):
-      let (built, code) = execCmdEx(
-        quoteShellCommand(
-          [
-            getCurrentCompilerExe(),
-            "c",
-            "--hints:off",
-            "--nimcache:build/nimcache/lcn_gen_cli",
-            "-o:" & exe,
-            "lcn_gen.nim",
-          ]
+    when deviceTarget:
+      skipWithout "`nim`, which builds lcn-gen"
+    else:
+      let exe = "build/tools/lcn_gen_cli"
+      if not fileExists(exe):
+        let (built, code) = execCmdEx(
+          quoteShellCommand(
+            [
+              getCurrentCompilerExe(),
+              "c",
+              "--hints:off",
+              "--nimcache:build/nimcache/lcn_gen_cli",
+              "-o:" & exe,
+              "lcn_gen.nim",
+            ]
+          )
         )
-      )
-      checkpoint built
-      require code == 0
-    let dir = "build/lcn_gen_cli_g494"
-    removeDir(dir)
-    proc run(args: openArray[string]): (string, int) =
-      let (output, code) =
-        execCmdEx(quoteShellCommand(@[exe] & @args), options = {poStdErrToStdOut})
-      checkpoint output
-      (output, code)
+        checkpoint built
+        require code == 0
+      let dir = "build/lcn_gen_cli_g494"
+      removeDir(dir)
+      proc run(args: openArray[string]): (string, int) =
+        let (output, code) =
+          execCmdEx(quoteShellCommand(@[exe] & @args), options = {poStdErrToStdOut})
+        checkpoint output
+        (output, code)
 
-    let kit =
-      @["kit", "--out:" & dir, "--import-prefix:" & fixturePrefix, ledgerDocument]
-    check run(kit & @["--confined", "--async-api", "--encoded-response:post"])[1] == 0
-    check "Result[PreEncoded, InvocationFailure]" in
-      readFile(dir / "ledger_module_kit.nim")
-    removeDir(dir)
-    let (noAsync, noAsyncCode) = run(kit & @["--confined", "--encoded-response:post"])
-    check noAsyncCode == 1
-    check "--encoded-response needs kit --confined --async-api" in noAsync
-    let (marked, markedCode) =
-      run(kit & @["--confined", "--async-api", "--encoded-response:seal"])
-    check markedCode == 1
-    check "seal's response is marked sensitive" in marked
-    check not dirExists(dir)
+      let kit =
+        @["kit", "--out:" & dir, "--import-prefix:" & fixturePrefix, ledgerDocument]
+      check run(kit & @["--confined", "--async-api", "--encoded-response:post"])[1] == 0
+      check "Result[PreEncoded, InvocationFailure]" in
+        readFile(dir / "ledger_module_kit.nim")
+      removeDir(dir)
+      let (noAsync, noAsyncCode) = run(kit & @["--confined", "--encoded-response:post"])
+      check noAsyncCode == 1
+      check "--encoded-response needs kit --confined --async-api" in noAsync
+      let (marked, markedCode) =
+        run(kit & @["--confined", "--async-api", "--encoded-response:seal"])
+      check markedCode == 1
+      check "seal's response is marked sensitive" in marked
+      check not dirExists(dir)

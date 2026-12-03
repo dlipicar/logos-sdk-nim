@@ -8,6 +8,9 @@
 import std/[os, osproc, strutils]
 import unittest2
 import logos_sdk_common/iface/cmap
+import logos_sdk_common/testing/hosttools
+
+export hosttools
 
 type Mode* = tuple[cxx: bool, std, fallback: string]
 
@@ -19,18 +22,15 @@ const modes*: array[5, Mode] = [
   (true, "c++23", "c++2b"),
 ]
 
-const deviceTarget* = defined(android) or defined(ios)
-  ## A suite cross-compiled for an emulator or simulator runs where there is no C
-  ## compiler. There a test that compiles headers reports SKIPPED and its other
-  ## checks still run; the host suites compile every header.
-
 const staticAssert* =
   "#ifdef __cplusplus\n#define CHECK(c) static_assert(c, #c)\n#else\n" &
   "#define CHECK(c) _Static_assert(c, #c)\n#endif\n"
 
 template checkCompiles*(call: untyped) =
+  ## On a phone a test that compiles headers reports SKIPPED and its other checks
+  ## still run; the host suites compile every header.
   when deviceTarget:
-    skip()
+    skipWithout "the host's C compiler"
   else:
     check call == ""
 

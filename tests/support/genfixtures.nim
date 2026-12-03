@@ -14,10 +14,19 @@ import ./clisting
 export fixturegen
 
 const
-  commonSpecDir* = commonSrcDir / "spec"
   contractDir* = "logos_sdk/contracts"
     ## [DECISIONS G395] the Nim SDK's generated bindings for `lcn.storage_fetch`
   contractGeneratedDir* = contractDir & "/generated"
+  confinedSensorDir* = sdkGeneratedDir & "/confined"
+    ## [DECISIONS G338] the §3.9.2 sensor as a confined kit with
+    ## `_MODULE_async_api`, beside the plain one under testing/generated
+  gaugeInterface* = sdkKitDir & "/gauge_interface.cddl"
+  gaugeEarlier* = sdkKitDir & "/gauge_interface_v1.cddl"
+  tallyDocument* = sdkKitDir & "/tally_module.cddl"
+
+# Under the packages' roots at run time (`repopaths.rootIn`), so no constants.
+let
+  commonSpecDir* = commonSrcDir / "spec"
   storageFetchDocument* = commonContractDir / "lcn_storage_fetch.cddl"
   fetchFakeDocument* = fixtureDir / "fetch_fake_module.cddl"
   ledgerDocument* = fixtureDir / "ledger_module.cddl"
@@ -25,21 +34,13 @@ const
     ## the stand-in's plain-kit consumer of `meter_module` (SDK-2a, I181)
   conformProbeInterface* = fixtureDir / "conform_probe.cddl"
     ## `lcn-conform` fixture probe interface (SDK-2b, G130)
-  confinedSensorDir* = sdkGeneratedDir & "/confined"
-    ## [DECISIONS G338] the §3.9.2 sensor as a confined kit with
-    ## `_MODULE_async_api`, beside the plain one under testing/generated
-
-const
   metricsInterface* = commonSpecDir / "mirrors/IFC/3.9.2.interface.cddl"
   meterPrimary* = commonSpecDir / "mirrors/IFC/3.9.1.module.cddl"
   sensorPrimary* = commonSpecDir / "mirrors/IFC/3.9.2.module.cddl"
   sensorSupporting* = commonSpecDir / "mirrors/IFC/3.9.2.supporting.cddl"
   recursivePrimary* = commonSpecDir / "mirrors/IFC/3.9.3.module.cddl"
-  gaugeInterface* = sdkKitDir & "/gauge_interface.cddl"
-  gaugeEarlier* = sdkKitDir & "/gauge_interface_v1.cddl"
-  tallyDocument* = sdkKitDir & "/tally_module.cddl"
 
-const nimFixtures* = [
+let nimFixtures* = [
   NimFixture(
     module: "meter_module_types.nim", primary: meterPrimary, documents: "meterDocuments"
   ),
@@ -300,7 +301,7 @@ proc generated*(f: ExportFixture): Result[string, string] =
 proc fixturePath*(f: ExportFixture): string =
   kitHomeOf(f.home, f.fixtureName) / f.fixtureName
 
-const headerFixtures* = [
+let headerFixtures* = [
   HeaderFixture(
     header: "meter_module_calls.h",
     home: kitGeneratedDir,
@@ -344,7 +345,7 @@ proc generatedCommonMirrors*(): Result[string, string] =
   ?commonListingCheck()
   commonMirrorModule(SdkImportRoot, CommonImportRoot)
 
-const
+let
   commonTypesPath* = commonSrcDir / "logos_sdk_common/codegen/common_types.nim"
   commonMirrorsPath* = "logos_sdk/codegen/common_mirrors.nim"
   rcTypesPath* = commonSrcDir / "logos_sdk_common/contracts/rc_types.nim"

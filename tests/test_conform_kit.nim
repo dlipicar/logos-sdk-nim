@@ -23,12 +23,12 @@ else:
   # Child entry point before building any shared libraries.
   dispatchChildIfSet()
 
-  const
+  let
     commonGenDir = commonSrcDir / "logos_sdk_common/testing/generated"
     metricsIfacePath = commonSrcDir / "spec/mirrors/IFC/3.9.2.interface.cddl"
 
   proc writeTempDesc(name: string, bytes: seq[byte]): string =
-    result = getTempDir() / ("lcn_conform_" & name & ".lcnbd")
+    result = scratchBase() / ("lcn_conform_" & name & ".lcnbd")
     var text = newString(bytes.len)
     for i, b in bytes:
       text[i] = char(b)

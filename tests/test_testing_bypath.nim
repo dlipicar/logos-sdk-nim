@@ -251,7 +251,7 @@ when defined(posix):
     meterPath = buildKitLibrary("meter_impl.nim", "bpmeter", exports = "meter_module")
     ledgerPath =
       buildKitLibrary("ledger_lib.nim", "bpledger", exports = "ledger_module")
-    stateBase = createTempDir("lcn-bypath-", "")
+    stateBase = createTempDir("lcn-bypath-", "", scratchBase())
 
   proc run(name: string, deadlineMs = 120_000): ChildEnd =
     result = runChild(

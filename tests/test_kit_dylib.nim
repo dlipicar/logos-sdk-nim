@@ -970,7 +970,7 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
     # modules beside it, which the install list holds (lint-packaging). Under the repository,
     # the root config.nims would give the fixture its paths with or without kitbuild's; and in
     # the SDK's own repository `sdkSrcDir` is that root, so only these are copied.
-    let installed = getTempDir() / ("lcn-kit-installed-" & $getCurrentProcessId())
+    let installed = scratchBase() / ("lcn-kit-installed-" & $getCurrentProcessId())
     removeDir(installed)
     copyDir(kitSrcDir / "logos_sdk", installed / "logos_sdk")
     for top in ["logos_sdk.nim", "lcn_gen.nim"]:
@@ -1087,7 +1087,7 @@ suite "ifc.kit: a kit fixture built from an installed SDK (DECISIONS G435) [IMPL
     check elsewhere == 0
 
   test "[IMPL-DECISION G435] a configuration sets search paths in any spelling Nim accepts, and a failed build names it":
-    let dir = getTempDir() / ("lcn-kit-paths-" & $getCurrentProcessId())
+    let dir = scratchBase() / ("lcn-kit-paths-" & $getCurrentProcessId())
     removeDir(dir)
     createDir(dir / "sub")
     defer:

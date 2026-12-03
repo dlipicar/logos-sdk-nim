@@ -1589,7 +1589,7 @@ when defined(posix):
     watchPath = buildKitLibrary("watch_impl.nim", "siwatch", exports = "watch_module")
     ledgerPath =
       buildKitLibrary("ledger_lib.nim", "siledger", exports = "ledger_module")
-    stateBase = createTempDir("lcn-si-", "")
+    stateBase = createTempDir("lcn-si-", "", scratchBase())
     env = {
       meterVar: meterPath,
       watchVar: watchPath,

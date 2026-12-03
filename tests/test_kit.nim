@@ -16,7 +16,7 @@ from logos_sdk/codegen/common_mirrors import
 from logos_sdk_common/codegen/sdkroot import SdkImportRoot
 import
   logos_sdk_common/testing/[kitruntime, specdata, tunerconfig], ./support/typedharness
-import logos_sdk_common/testing/testdirs
+import logos_sdk_common/testing/[hosttools, testdirs]
 import logos_sdk/testing/generated/meter_module_kit
 from logos_sdk/testing/generated/sensor_module_kit import sensorModuleLayout
 from logos_sdk/testing/generated/shapes_module_kit import shapesModuleLayout
@@ -31,8 +31,6 @@ from logos_sdk/codegen/kitgen import
   KitConfiguration, KitOptions, configurationSet, kitModule, kitSymbols
 
 {.compile("kit/typed_linked.c", "-Werror=incompatible-pointer-types").}
-
-const deviceTarget = defined(android) or defined(ios)
 
 # The exported symbols, as an ABI caller declares them -------------------------------
 
@@ -1121,7 +1119,7 @@ proc cRun(statements: seq[string], name = "layout"): Result[seq[string], string]
   let cc = cCompiler()
   if cc.len == 0:
     return err("no C compiler on PATH")
-  let dir = "build" / "kit-layout"
+  let dir = scratchBase("build") / "kit-layout"
   createDir(dir)
   var src =
     "#include <stdio.h>\n#include <stddef.h>\n" &
@@ -1180,7 +1178,7 @@ suite "ifc.kit: the common choices' discriminants (INTERFACE §2.3, §5.2)":
       )
     check cIn_logos_invalid_params_reason_t(logos_invalid_params_reason_t(kind: 4), 0).isErr
     when deviceTarget:
-      skip()
+      skipWithout "the host's C compiler"
     else:
       let got = cRun(statements, "reasons")
       if got.isErr:
@@ -1196,7 +1194,7 @@ suite "ifc.kit: the converters' C layout (INTERFACE §2.3) [IMPL]":
       shapesModuleLayout()
     check facts.len > 100
     when deviceTarget:
-      skip()
+      skipWithout "the host's C compiler"
     else:
       let got = cFacts(facts)
       if got.isErr:
