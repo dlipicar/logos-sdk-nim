@@ -82,12 +82,19 @@ let
         lcn-conform = logos-sdk-common.packages.${system}.lcn-conform;
         lcn-gen = lcnGen;
       };
-      apps = logos-sdk-common.apps.${system} // {
-        lcn-gen = {
-          type = "app";
-          program = lib.getExe lcnGen;
+      # Without common's mobile runners: `no-test-hooks` reads every app's program, and
+      # test-android's closure is every suite of common, built for two Android ABIs.
+      apps =
+        removeAttrs logos-sdk-common.apps.${system} [
+          "test-android"
+          "test-ios"
+        ]
+        // {
+          lcn-gen = {
+            type = "app";
+            program = lib.getExe lcnGen;
+          };
         };
-      };
       checks =
         suiteChecks {
           inherit nimDerivation;
