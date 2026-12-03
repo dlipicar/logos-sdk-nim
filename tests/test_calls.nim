@@ -503,7 +503,7 @@ proc holdOperation(h: RouteHandle) {.thread.} =
 var
   materializeCalls, nullOnEntry: Atomic[int]
   materializeCode: Atomic[int32] ## what `materialize_route` returns
-  handOut: LogosRouteHandle ## what a successful `materialize_route` writes
+  handOut = LogosRouteHandle() ## what a successful `materialize_route` writes
 
 proc materializeOp(
     binding: ptr LogosRuntimeControlBinding,
@@ -860,7 +860,7 @@ proc unsubscribeFrom(i: int) {.thread.} =
   )
 
 var
-  closing: RouteSet
+  closing: RouteSet = nil
   closeCode: Atomic[int32]
   closeCalls: Atomic[int]
 
@@ -1101,7 +1101,9 @@ proc nothingYet(x: var Atomic[bool]): bool =
     sleep(1)
   true
 
-var ownHandle: RouteHandle
+var
+  ownHandle: RouteHandle
+  toldClosing: Atomic[bool]
 
 proc materializeHeld(
     binding: ptr LogosRuntimeControlBinding,
@@ -1123,12 +1125,20 @@ proc addOnEvent(event: MeterChangedEvent, user: pointer) {.nimcall, gcsafe.} =
   var root: ContractRoot
   {.cast(gcsafe).}:
     let r = closing.materialize("route-added", root, diag("{}"))
-  calledBack.store(
-    if r.isOk:
-      0'i32
-    else:
-      int32(ord(r.error.code))
-  )
+    calledBack.store(
+      if r.isOk:
+        0'i32
+      else:
+        int32(ord(r.error.code))
+    )
+    # `close` runs by then, or begins soon: from then on this is the answer.
+    for _ in 0 ..< 10_000:
+      let refused = closing.release(ownHandle)
+      if refused.isErr and refused.error.code == ecNotReady and
+          refused.error.message.get("") == "the route set is being closed":
+        toldClosing.store(true)
+        break
+      sleep(1)
   inside -= 1
 
 proc releaseOwnOnEvent(event: MeterChangedEvent, user: pointer) {.nimcall, gcsafe.} =
@@ -1229,8 +1239,9 @@ suite "ifc.calls: a release beside another thread's operation (INTERFACE l.1434,
     let s = newRouteSet(addr binding).get
     closing = s
     held.store(false)
-    let h = s.materialize("route-first", root, diag("{}")).get
-    discard subscribe(h, MeterChangedEvent, addOnEvent).get
+    ownHandle = s.materialize("route-first", root, diag("{}")).get
+    toldClosing.store(false)
+    discard subscribe(ownHandle, MeterChangedEvent, addOnEvent).get
     held.store(true)
     var delivering: Thread[EventSlot]
     createThread(delivering, deliverHeld, routeSlot)
@@ -1246,6 +1257,7 @@ suite "ifc.calls: a release beside another thread's operation (INTERFACE l.1434,
     check calledBack.load == 0
     check endedAs.load == 0
     check routeReleases.load == 2 # the handle, and the one its handler added
+    check toldClosing.load
     r.dispose()
 
   test "a handler's refused release of its own handle leaves it to the set":

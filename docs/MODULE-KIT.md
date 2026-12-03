@@ -269,8 +269,10 @@ The same file serves plain and confined modules.
   operations and handlers, the call's `submit`, `cancel` and completion. A second release of the same
   one is refused and does not wait: what its handler uses is yours again only when the first returned.
 - **`close(set)`** waits for everything the set holds, for a release of one of its items on another thread
-  too, and releases what a handler or completion adds meanwhile. New operations on the set but `adopt` are
-  refused from then on. Your own threads must be out of the set's operations before you close it.
+  too, and releases what a handler or completion adds meanwhile. New operations on the set are refused from
+  then on (NOT_READY); only `adopt`, which hands the set a handle or call you made yourself, still works.
+  Your own threads must be out of the set's operations before you close it. It does not wait for handlers
+  and completions of what the set does not hold: release those handles and calls first.
 - **An `unsubscribe` that fails** changes nothing: the subscription is still yours, its events go on
   reaching your handler, in confined mode those that arrived during the call too, and you may ask again.
 - **Confined mode.** Pass the kit's dispatcher (`newRouteSet(services)` does): every handler, end

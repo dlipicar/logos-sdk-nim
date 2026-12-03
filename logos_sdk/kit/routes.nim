@@ -46,7 +46,9 @@
 ## the set's operations when `close` begins. A handler or completion cannot keep
 ## that rule, so `close` provides for it: it waits for what the set holds, for a
 ## release of one of its items on another thread too, and releases what they add
-## meanwhile. From then on every new operation on the set but `adopt` is refused.
+## meanwhile. From then on every new operation on the set but `adopt` is refused
+## NOT_READY. It does not wait for the handlers and completions of what the set does
+## not hold: release those items first.
 
 {.push raises: [], gcsafe.}
 
@@ -106,22 +108,26 @@ var
 
 initLock(setsLock)
 
-proc isLiveSet(s: RouteSet): bool =
-  ## Whether an operation on `s` may begin: no `close` of it has.
-  if s.isNil:
-    return false
+proc usable(s: RouteSet, what: static string): Result[void, InvocationFailure] =
+  ## Whether an operation on `s` may begin. While `close` runs, NOT_READY without a
+  ## misuse line: a handler cannot know of it. Afterwards `s` is gone.
   acquire(setsLock)
-  result = liveSets.contains(s) and not s.closing
+  let known = liveSets.contains(s)
+  let closing = known and s.closing
   release(setsLock)
+  if closing:
+    return err(failure(ecNotReady, "the route set is being closed"))
+  if not known:
+    writeDiagnostic(
+      "[logos-sdk] misuse: " & what & " on already-closed or unknown RouteSet"
+    )
+    return err(failure(ecInvalidParams, "route set already closed"))
+  ok()
 
 proc admit(s: RouteSet): Result[void, InvocationFailure] =
   if s.isNil:
     return err(failure(ecInvalidParams, "a null route set"))
-  if not isLiveSet(s):
-    writeDiagnostic(
-      "[logos-sdk] misuse: operation on already-closed or unknown RouteSet"
-    )
-    return err(failure(ecInvalidParams, "route set already closed"))
+  ?s.usable("operation")
   if insideBindingEnd(s.rc):
     return err(
       failure(
@@ -271,9 +277,7 @@ proc release*(s: RouteSet, h: RouteHandle): Result[void, InvocationFailure] =
     return ok()
   if s.isNil:
     return err(failure(ecInvalidParams, "a null route set"))
-  if not isLiveSet(s):
-    writeDiagnostic("[logos-sdk] misuse: RouteSet.release on closed RouteSet")
-    return err(failure(ecInvalidParams, "route set already closed"))
+  ?s.usable("release")
   let n = ?s.take(h, PreparedCall())
   let r = h.releaseFromSet(cast[pointer](s))
   if n != nil:
@@ -287,9 +291,7 @@ proc release*(s: RouteSet, c: PreparedCall): Result[void, InvocationFailure] =
     return ok()
   if s.isNil:
     return err(failure(ecInvalidParams, "a null route set"))
-  if not isLiveSet(s):
-    writeDiagnostic("[logos-sdk] misuse: RouteSet.release on closed RouteSet")
-    return err(failure(ecInvalidParams, "route set already closed"))
+  ?s.usable("release")
   let n = ?s.take(nil, c)
   let r = c.releaseFromSet(cast[pointer](s))
   if n != nil:
@@ -314,44 +316,33 @@ proc insideItem(s: RouteSet): bool =
 proc drain(s: RouteSet, first: var Result[void, InvocationFailure]) =
   ## Releases the set's items, calls before handles, until it has none: a handler
   ## that still ran may have added one, and a `release` on another thread may give
-  ## one back.
+  ## one back. Each item stays in the list until it is released, as in `release`.
   while true:
     acquire(s.lock)
-    var n, busy: ptr Held
+    var n: ptr Held
     while true:
-      while s.held != nil:
-        let m = s.held
-        s.held = m.next
-        if m.releasing:
-          m.next = busy
-          busy = m
-        else:
-          m.next = n
+      var m = s.held
+      while m != nil:
+        if not m.releasing and (n == nil or (m.kind == hkCall and n.kind != hkCall)):
           n = m
-      s.held = busy
-      busy = nil
+        m = m.next
       if n != nil or s.held == nil:
         break
       wait(s.given, s.lock)
+    if n != nil:
+      n.releasing = true
     release(s.lock)
     if n == nil:
       return
-    for pass in [hkCall, hkHandle]:
-      var m = n
-      while m != nil:
-        if m.kind == pass:
-          let r =
-            if pass == hkCall:
-              m.call.releaseFromSet(cast[pointer](s))
-            else:
-              m.handle.releaseFromSet(cast[pointer](s))
-          if r.isErr and first.isOk:
-            first = r
-        m = m.next
-    while n != nil:
-      let next = n.next
-      deallocShared(n)
-      n = next
+    let r =
+      case n.kind
+      of hkCall:
+        n.call.releaseFromSet(cast[pointer](s))
+      of hkHandle:
+        n.handle.releaseFromSet(cast[pointer](s))
+    if r.isErr and first.isOk:
+      first = r
+    s.give(n, released = true)
 
 proc close*(s: RouteSet, initFailed = false): Result[void, InvocationFailure] =
   ## Releases everything the set still holds: prepared calls first (each waits
@@ -371,10 +362,13 @@ proc close*(s: RouteSet, initFailed = false): Result[void, InvocationFailure] =
   if s.isNil:
     return ok()
   acquire(setsLock)
-  if not liveSets.contains(s) or s.closing:
+  if not liveSets.contains(s):
     release(setsLock)
     writeDiagnostic("[logos-sdk] misuse: double close of RouteSet")
     return err(failure(ecInvalidParams, "route set already closed"))
+  if s.closing:
+    release(setsLock)
+    return err(failure(ecNotReady, "the route set is being closed"))
   if insideBindingEnd(s.rc):
     release(setsLock)
     return err(
