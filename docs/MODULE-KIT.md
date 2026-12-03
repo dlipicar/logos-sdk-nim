@@ -268,7 +268,7 @@ The same file serves plain and confined modules.
 A caller sees a provider only through its contract (INTERFACE l.2146-2147). The same library runs in
 the Runtime's process (`direct_dynamic`) or in a Module Host process (`hosted_dynamic`), and nothing in
 the kit or in your code changes. The operator chooses in the daemon configuration
-([DEPLOYMENT.md](../../daemon/docs/DEPLOYMENT.md) §8, §22). Either way, payloads pass between the modules
+([DEPLOYMENT.md](https://github.com/logos-co/logosd-nim/blob/master/docs/DEPLOYMENT.md) §8, §22). Either way, payloads pass between the modules
 themselves; the Runtime only sets up and checks the routes.
 
 The module may use either memory manager, whatever the Runtime and Module Host use: each library runs
@@ -329,7 +329,7 @@ that installed a version refuses the same version with another commitment (`pack
 catalog that lists both fails `dependency-unavailable`, and so does a dependent pinned to the
 version (docs/PACKAGE-MANAGER.md §3, §11).
 
-On macOS, building the same commit again gives a library with other bytes (daemon/docs/DEPLOYMENT.md
+On macOS, building the same commit again gives a library with other bytes (logosd-nim's docs/DEPLOYMENT.md
 §22). So never rebuild a published version. Sign, pack and publish one canonical output (for
 example, the build your CI made from the release commit), and keep it.
 
