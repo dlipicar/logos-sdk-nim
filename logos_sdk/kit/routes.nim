@@ -358,7 +358,9 @@ proc close*(s: RouteSet, initFailed = false): Result[void, InvocationFailure] =
   ## end callback of a handle the set holds (l.1485), from the completion, a
   ## `submit` or a `cancel` of a call it holds (l.2043, l.2039), and from a handler
   ## or the end callback of its Runtime Control subscriptions. Nothing is released
-  ## then, and `s` stays usable: `close` it again from outside.
+  ## then, and `s` stays usable: `close` it again from outside. NOT_READY too while
+  ## another `close` runs, which this one does not wait for; nothing is left to do
+  ## then.
   if s.isNil:
     return ok()
   acquire(setsLock)
