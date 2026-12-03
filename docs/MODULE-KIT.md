@@ -257,7 +257,9 @@ The same file serves plain and confined modules.
   `onInvalid` it ends the subscription, so that no event is lost in silence: no later handler begins,
   what waits behind it is dropped, a line on standard error names the event, and `onEnd` gets
   MODULE_ERROR. The Runtime checks events before it delivers them, so the cause is usually a binding
-  generated from another contract, and subscribing again gives the same end.
+  generated from another contract, and subscribing again gives the same end. Outside confined mode the
+  ended subscription stays with the Runtime until you unsubscribe it, or close or release what holds it.
+  Do that after `onEnd` has returned, since inside it `unsubscribe` answers NOT_READY.
 - **The handler rule** (INTERFACE l.1934-1940). Inside a handler or end callback of a handle, the same
   thread's operations on that handle answer NOT_READY, except the running handler unsubscribing itself.
   So does `release` from a call's own completion. `close(set)` is refused the same way, with nothing

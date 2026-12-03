@@ -1215,7 +1215,7 @@ proc endUndecoded(s: ptr SubObj) =
     return
   if s.onEnd.isNil or not s.firstEnd:
     return
-  # As in an end callback: its own unsubscription is refused too (l.1480, l.1485).
+  # As in an end callback: its own unsubscription is refused too (l.1480).
   let frame = subFrames
   subFrames = frame.outer
   let outerEnd = bindingEndOf
@@ -1362,7 +1362,7 @@ proc unsubscribePlain(s: ptr SubObj): Result[void, InvocationFailure] =
     let h = s.handle
     if insideCallback(h):
       if not s.isCurrent:
-        return err(refused("unsubscribing another subscription"))
+        return err(refused("unsubscribing"))
       let st = readStatus(h.route.vtable.unsubscribe(addr h.route, s.id))
       if st.isErr:
         return err(toFailure(st.error, "unsubscribe"))

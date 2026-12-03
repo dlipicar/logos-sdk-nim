@@ -232,7 +232,7 @@ suite "a delivery that does not decode":
     deliver(Bad)
     check got.ends == 1
     check got.reason == ecModule
-    check got.unsubInEnd == ord(ecNotReady) # as in any end report (l.1485)
+    check got.unsubInEnd == ord(ecNotReady) # as in any end report (l.1480)
     deliver(Good)
     deliver(Bad)
     check got.events == 1
