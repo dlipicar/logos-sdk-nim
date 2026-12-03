@@ -46,6 +46,8 @@
 ## handle operations only: a prepared call lives apart from its handle
 ## (l.2001-2004), so its `submit`, `cancel` and `release` take no lock, and a
 ## completion that runs inline in `submit` (l.2011) may prepare the next call.
+## `release` waits for a `submit` or `cancel` of the call that another thread is
+## inside, and none begins after it (l.2039, l.2044).
 ##
 ## **State.** Everything a binding thread reads lives in shared, C-allocated
 ## memory: the handle, each subscription and each prepared call, with plain
@@ -259,7 +261,7 @@ type
     onDone: pointer
     user: pointer
     marked: bool ## the response `_sensitive` marks (G276)
-    refs: Atomic[int] ## live-set borrow refcount (End-list items 3 & 6)
+    entries: int ## under `regLock`: `submit` and `cancel` inside the binding
     ownerSet: pointer ## under `regLock`: owning `RouteSet`, or nil
     dispatch: Dispatcher ## its handle's
     doneTask: TaskNode ## the completion, reserved
@@ -276,7 +278,8 @@ type
     sub: ptr SubObj
     outer: ptr SubFrame
 
-  CallFrame = object ## One completion running on this thread, on its stack.
+  CallFrame = object
+    ## One completion, `submit` or `cancel` running on this thread, on its stack.
     call: ptr CallObj
     outer: ptr CallFrame
 
@@ -286,7 +289,8 @@ const MaxNesting = 32
 var
   activeHandles {.threadvar.}: array[MaxNesting, tuple[h: RouteHandle, n: int]]
   subFrames {.threadvar.}: ptr SubFrame ## the innermost first
-  callFrames {.threadvar.}: ptr CallFrame ## the innermost first
+  callFrames {.threadvar.}: ptr CallFrame ## completions, the innermost first
+  entryFrames {.threadvar.}: ptr CallFrame ## `submit` and `cancel`, the same
   bindingEndOf {.threadvar.}: ptr LogosRuntimeControlBinding
     ## The binding whose subscription-end callback runs on this thread.
   keptLock: Lock
@@ -294,12 +298,14 @@ var
     ## Bindings' states the Runtime may still use: a registration kept past a
     ## failed initialization, or a subscription it would not end. Still reachable.
   regLock: Lock
+  entriesOver: Cond ## with `regLock`: some call's `entries` came to zero
   liveHandles: RawPtrSet
   liveCalls: RawPtrSet
   liveSubs: RawPtrSet
 
 initLock(keptLock)
 initLock(regLock)
+initCond(entriesOver)
 
 # The handler rule's per-thread record ---------------------------------------------
 
@@ -337,19 +343,20 @@ proc isCurrent(s: ptr SubObj): bool =
   ## Whether the innermost handler on this thread is one of `s`.
   subFrames != nil and subFrames.sub == s
 
-proc insideCompletion(c: ptr CallObj): bool =
-  ## Whether a completion of `c` runs on this thread, at any depth.
-  var f = callFrames
+proc holds(frames: ptr CallFrame, c: ptr CallObj): bool =
+  ## Whether one of `frames` is `c`'s, at any depth.
+  var f = frames
   while f != nil:
     if f.call == c:
       return true
     f = f.outer
   false
 
-proc insideCompletionOf*(c: PreparedCall): bool =
-  ## Whether the completion of `c` runs on this thread, where `c` cannot be
-  ## released (l.2043): also when another call's completion is nested in it.
-  not c.p.isNil and insideCompletion(c.p)
+proc insideCallOf*(c: PreparedCall): bool =
+  ## Whether the completion of `c`, or a `submit` or `cancel` of it, runs on this
+  ## thread, where `c` cannot be released (l.2043, l.2039): also when another
+  ## call's completion is nested in it.
+  not c.p.isNil and (callFrames.holds(c.p) or entryFrames.holds(c.p))
 
 proc insideHandlerOf*(b: BindingEvents): bool =
   ## Whether a handler of one of `b`'s subscriptions runs on this thread inside
@@ -410,10 +417,6 @@ proc freeHandle(h: RouteHandle) {.gcsafe, raises: [].}
 proc dropHandleRef(h: RouteHandle) =
   if h.refs.fetchSub(1, moAcquireRelease) == 1:
     freeHandle(h)
-
-proc dropCallRef(c: ptr CallObj) =
-  if c.refs.fetchSub(1, moAcquireRelease) == 1:
-    deallocShared(c)
 
 proc beginOperation*(h: RouteHandle): Result[void, InvocationFailure] =
   ## Admits one handle operation: refused on a thread where a handler or end
@@ -765,7 +768,7 @@ proc runDone(t: ptr TaskNode, drop: bool) {.nimcall, gcsafe, raises: [].} =
     c.len = 0
   c.queued.store(false)
   if c.released:
-    dropCallRef(c)
+    deallocShared(c)
 
 proc firstEnd(s: ptr SubObj): bool =
   ## Whether the caller's end report is the subscription's first.
@@ -1051,7 +1054,12 @@ proc releaseImpl(h: RouteHandle, fromOwner: pointer): Result[void, InvocationFai
     writeDiagnostic(
       "[logos-sdk] misuse: release of already-released or unknown RouteHandle"
     )
-    return err(failure(ecInvalidParams, "route handle already released"))
+    return err(
+      failure(
+        ecInvalidParams,
+        "route handle already released, or being released on another thread",
+      )
+    )
   if insideCallback(h):
     release(regLock)
     return err(refused("route-handle release"))
@@ -1609,7 +1617,6 @@ proc prepared(c: ptr CallObj, r: LogosResult): Result[PreparedCall, InvocationFa
   checkAsyncCall(addr c.call).isOkOr:
     deallocShared(c)
     return err(toFailure(error, "prepare_call"))
-  c.refs.store(1)
   acquire(regLock)
   discard liveCalls.insert(c)
   release(regLock)
@@ -1757,40 +1764,47 @@ proc adoptCall*(c: PreparedCall, owner: pointer): bool =
   c.p.ownerSet = owner
   true
 
+proc beginEntry(c: PreparedCall, what: static string): bool =
+  ## Admits one `submit` or `cancel`, which `release` then waits for. False for
+  ## a call that is not live.
+  acquire(regLock)
+  result = liveCalls.contains(c.p)
+  if result:
+    inc c.p.entries
+  release(regLock)
+  if not result:
+    writeDiagnostic(
+      "[logos-sdk] misuse: " & what & " on already-released or unknown PreparedCall"
+    )
+
+proc endEntry(c: PreparedCall) =
+  ## `c.p` may be gone once the lock is.
+  acquire(regLock)
+  dec c.p.entries
+  if c.p.entries == 0:
+    broadcast(entriesOver)
+  release(regLock)
+
 proc submit*(c: PreparedCall) =
   ## [SPEC INTERFACE §2.9.1] Starts the call. Its one completion may run
   ## before `submit` returns (l.2011).
-  if c.p.isNil:
+  if c.p.isNil or not c.beginEntry("submit"):
     return
-  acquire(regLock)
-  let live = liveCalls.contains(c.p)
-  if live:
-    discard c.p.refs.fetchAdd(1, moRelaxed)
-  release(regLock)
-  if not live:
-    writeDiagnostic(
-      "[logos-sdk] misuse: submit on already-released or unknown PreparedCall"
-    )
-    return
+  var frame = CallFrame(call: c.p, outer: entryFrames)
+  entryFrames = addr frame
   c.p.call.vtable.submit(addr c.p.call)
-  dropCallRef(c.p)
+  entryFrames = frame.outer
+  c.endEntry()
 
 proc cancel*(c: PreparedCall) =
   ## [SPEC INTERFACE §2.9.1] Asks for the call's cancellation.
-  if c.p.isNil:
+  if c.p.isNil or not c.beginEntry("cancel"):
     return
-  acquire(regLock)
-  let live = liveCalls.contains(c.p)
-  if live:
-    discard c.p.refs.fetchAdd(1, moRelaxed)
-  release(regLock)
-  if not live:
-    writeDiagnostic(
-      "[logos-sdk] misuse: cancel on already-released or unknown PreparedCall"
-    )
-    return
+  var frame = CallFrame(call: c.p, outer: entryFrames)
+  entryFrames = addr frame
   c.p.call.vtable.cancel(addr c.p.call)
-  dropCallRef(c.p)
+  entryFrames = frame.outer
+  c.endEntry()
 
 proc releaseCallImpl(
     c: PreparedCall, fromOwner: pointer
@@ -1803,13 +1817,18 @@ proc releaseCallImpl(
     writeDiagnostic(
       "[logos-sdk] misuse: release of already-released or unknown PreparedCall"
     )
-    return err(failure(ecInvalidParams, "prepared call already released"))
-  if insideCompletion(c.p):
+    return err(
+      failure(
+        ecInvalidParams,
+        "prepared call already released, or being released on another thread",
+      )
+    )
+  if insideCallOf(c):
     release(regLock)
     return err(
       failure(
         ecNotReady,
-        "a prepared call released from its own completion (INTERFACE l.2043)",
+        "a prepared call released from its own completion, submit or cancel (INTERFACE l.2043, l.2039)",
       )
     )
   if c.p.ownerSet != fromOwner:
@@ -1831,20 +1850,26 @@ proc releaseCallImpl(
     return err(failure(ecInvalidParams, "prepared call is not held by this RouteSet"))
   discard liveCalls.remove(c.p)
   c.p.ownerSet = nil
+  # [SPEC INTERFACE l.2039, l.2044] Nothing begins any more on the binding's
+  # call. What other threads have begun returns first.
+  while c.p.entries > 0:
+    wait(entriesOver, regLock)
   release(regLock)
   c.p.call.vtable.release(addr c.p.call)
   if c.p.dispatch.confined and c.p.queued.load:
     # [DECISIONS G339] Its completion waits on the module thread: it is
-    # dropped there, and the call's owner ref dropped with it.
+    # dropped there, and the call with it.
     c.p.released = true
     return ok()
-  dropCallRef(c.p)
+  deallocShared(c.p)
   ok()
 
 proc release*(c: PreparedCall): Result[void, InvocationFailure] =
-  ## [SPEC INTERFACE l.2041-2043] Ends the call: cancels it if it has no
-  ## outcome and waits for a running completion. Refused from the call's own
-  ## completion, or if `c` is held by a `RouteSet` or already released.
+  ## [SPEC INTERFACE l.2039-2043] Ends the call: waits for a `submit` or `cancel`
+  ## on another thread, cancels it if it has no outcome and waits for a running
+  ## completion. Refused from the call's own completion, `submit` or `cancel`, or
+  ## if `c` is held by a `RouteSet`, already released, or being released on
+  ## another thread, which it does not wait for.
   releaseCallImpl(c, nil)
 
 proc releaseFromSet*(c: PreparedCall, owner: pointer): Result[void, InvocationFailure] =

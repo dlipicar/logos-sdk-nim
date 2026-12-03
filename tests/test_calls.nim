@@ -987,3 +987,276 @@ suite "ifc.calls: unsubscription from several threads, close from inside a callb
     check closeCalls.load == 2
     check s.close().isOk
     r.dispose()
+
+# A release beside another thread's operation ----------------------------------------
+#
+# The binding's operations note what is still inside it, and wait while the test
+# holds them.
+
+var
+  held: Atomic[bool] ## the binding's operation of the case waits while this is set
+  inside: Atomic[int] ## threads inside that operation
+  insideAtRelease: Atomic[int] ## how many there were when the call's release began
+  callReleases: Atomic[int]
+  ended: Atomic[bool] ## `close` returned
+  endedAs: Atomic[int32] ## with this code
+  calledBack: Atomic[int32] ## what an operation from inside the binding gave
+
+func codeOf(r: Result[void, InvocationFailure]): int32 =
+  if r.isOk:
+    0'i32
+  else:
+    int32(ord(r.error.code))
+
+proc stay() =
+  inside += 1
+  while held.load:
+    sleep(1)
+  inside -= 1
+
+proc heldEntry(call: ptr LogosAsyncCall) {.cdecl, gcsafe, raises: [].} =
+  stay()
+
+proc noteCallRelease(call: ptr LogosAsyncCall) {.cdecl, gcsafe, raises: [].} =
+  insideAtRelease.store(inside.load)
+  callReleases += 1
+
+var
+  releasedInside: PreparedCall ## `releaseEntry` releases it, and closes `closing`
+  heldVtable = LogosAsyncCallVtable(
+    abiVersion: AsyncCallAbiVersion,
+    structSize: csize_t(sizeof(LogosAsyncCallVtable)),
+    submit: heldEntry,
+    cancel: heldEntry,
+    release: noteCallRelease,
+  )
+  enteringVtable: LogosAsyncCallVtable
+
+proc releaseEntry(call: ptr LogosAsyncCall) {.cdecl, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    calledBack.store(codeOf(releasedInside.release()))
+  closeInside()
+
+enteringVtable = heldVtable
+enteringVtable.submit = releaseEntry
+enteringVtable.cancel = releaseEntry
+
+proc heldPrepare(
+    route: ptr LogosRouteHandle,
+    m: cstring,
+    params: ptr UncheckedArray[uint8],
+    paramsLen: csize_t,
+    options: ptr LogosAsyncOptions,
+    callbacks: ptr LogosAsyncCallbacks,
+    outCall: ptr LogosAsyncCall,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    outCall[] = LogosAsyncCall(vtable: addr heldVtable, state: addr callSlots[0])
+  LogosResult()
+
+proc enteringPrepare(
+    route: ptr LogosRouteHandle,
+    m: cstring,
+    params: ptr UncheckedArray[uint8],
+    paramsLen: csize_t,
+    options: ptr LogosAsyncOptions,
+    callbacks: ptr LogosAsyncCallbacks,
+    outCall: ptr LogosAsyncCall,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  {.cast(gcsafe).}:
+    outCall[] = LogosAsyncCall(vtable: addr enteringVtable, state: addr callSlots[0])
+  LogosResult()
+
+proc heldRelease(route: ptr LogosRouteHandle) {.cdecl, gcsafe, raises: [].} =
+  ## Like a binding, it waits for the handlers (INTERFACE l.1434): `inside`.
+  while inside.load > 0:
+    sleep(1)
+  noteRelease(route)
+
+proc enterCall(a: tuple[c: PreparedCall, cancels: bool]) {.thread.} =
+  if a.cancels:
+    a.c.cancel()
+  else:
+    a.c.submit()
+
+proc releaseCall(c: PreparedCall) {.thread.} =
+  discard c.release()
+
+proc releaseHeld(a: tuple[s: RouteSet, h: RouteHandle]) {.thread.} =
+  calledBack.store(codeOf(a.s.release(a.h)))
+
+proc closeHeld(s: RouteSet) {.thread.} =
+  endedAs.store(codeOf(s.close()))
+  ended.store(true)
+
+proc deliverHeld(slot: EventSlot) {.thread.} =
+  {.cast(gcsafe).}:
+    deliverTo(slot)
+
+proc nothingYet(x: var Atomic[bool]): bool =
+  ## `x` stays false for as long as a wrong answer needs to come.
+  for _ in 0 ..< 100:
+    if x.load:
+      return false
+    sleep(1)
+  true
+
+var ownHandle: RouteHandle
+
+proc materializeHeld(
+    binding: ptr LogosRuntimeControlBinding,
+    routeId: cstring,
+    expectedContractRoot: ptr ContractRoot,
+    schemaCbor: ptr UncheckedArray[uint8],
+    schemaCborLen: csize_t,
+    outRoute: ptr LogosRouteHandle,
+): LogosResult {.cdecl, gcsafe, raises: [].} =
+  while held.load:
+    sleep(1)
+  materializeOp(
+    binding, routeId, expectedContractRoot, schemaCbor, schemaCborLen, outRoute
+  )
+
+proc addOnEvent(event: MeterChangedEvent, user: pointer) {.nimcall, gcsafe.} =
+  ## Adds a route to the set, in a handler of a handle the set holds.
+  inside += 1
+  var root: ContractRoot
+  {.cast(gcsafe).}:
+    let r = closing.materialize("route-added", root, diag("{}"))
+  calledBack.store(
+    if r.isOk:
+      0'i32
+    else:
+      int32(ord(r.error.code))
+  )
+  inside -= 1
+
+proc releaseOwnOnEvent(event: MeterChangedEvent, user: pointer) {.nimcall, gcsafe.} =
+  {.cast(gcsafe).}:
+    calledBack.store(codeOf(closing.release(ownHandle)))
+
+suite "ifc.calls: a release beside another thread's operation (INTERFACE l.1434, l.2039, l.2044) [IMPL]":
+  setup:
+    let r {.used.} = newRoute(rmGive, response = diag("{}"))
+    materializeCode.store(0)
+    held.store(true)
+    inside.store(0)
+    insideAtRelease.store(-1)
+    callReleases.store(0)
+    ended.store(false)
+    endedAs.store(-1)
+    calledBack.store(-1)
+    closeCalls.store(0)
+    closeCode.store(-1)
+    var root {.used.}: ContractRoot
+
+  test "a prepared call's release waits for a submit or cancel inside the binding":
+    for cancels in [false, true]:
+      held.store(true)
+      callReleases.store(0)
+      let raw = eventRoute(r)
+      wrappedVtable.prepareCall = heldPrepare
+      let h = wrapRoute(raw).get
+      let c = prepareInvoke(h, MeterReadRequest(channel: 1), closeOnDone).get
+      var entering: Thread[tuple[c: PreparedCall, cancels: bool]]
+      createThread(entering, enterCall, (c, cancels))
+      while inside.load == 0:
+        sleep(1)
+      var releasing: Thread[PreparedCall]
+      createThread(releasing, releaseCall, c)
+      for _ in 0 ..< 100: # it waits, or is in the binding by then
+        if callReleases.load != 0:
+          break
+        sleep(1)
+      held.store(false)
+      joinThread(entering)
+      joinThread(releasing)
+      check callReleases.load == 1
+      check insideAtRelease.load == 0
+      check h.release().isOk
+    r.dispose()
+
+  test "inside its own submit or cancel a call is not released, nor the set closed that holds it":
+    for cancels in [false, true]:
+      handOut = eventRoute(r)
+      wrappedVtable.prepareCall = enteringPrepare
+      let s = newRouteSet(addr materializeBinding).get
+      closing = s
+      let h = s.materialize("route-inside", root, diag("{}")).get
+      let c = prepareInvoke(h, MeterReadRequest(channel: 1), closeOnDone).get
+      releasedInside = c
+      s.adopt(c)
+      if cancels:
+        c.cancel()
+      else:
+        c.submit()
+      check closeCode.load == int32(ord(ecNotReady))
+      check calledBack.load == int32(ord(ecNotReady))
+      check s.close().isOk
+      check callReleases.load == (if cancels: 2 else: 1)
+    r.dispose()
+
+  test "a route set's close waits for a release of one of its handles on another thread":
+    handOut = eventRoute(r)
+    wrappedVtable.release = heldRelease
+    let s = newRouteSet(addr materializeBinding).get
+    let h = s.materialize("route-busy", root, diag("{}")).get
+    inside.store(1) # a handler runs
+    var releasing: Thread[tuple[s: RouteSet, h: RouteHandle]]
+    createThread(releasing, releaseHeld, (s, h))
+    while h.beginOperation().isOk: # until its release began
+      h.endOperation()
+      sleep(1)
+    let second = s.release(h)
+    check second.isErr and second.error.code == ecNotReady
+    var closer: Thread[RouteSet]
+    createThread(closer, closeHeld, s)
+    check ended.nothingYet
+    inside.store(0)
+    joinThread(releasing)
+    joinThread(closer)
+    check calledBack.load == 0
+    check endedAs.load == 0
+    check routeReleases.load == 1
+    r.dispose()
+
+  test "a route set's close releases what a handler adds while it runs":
+    handOut = eventRoute(r)
+    wrappedVtable.release = heldRelease
+    var vtable = materializeVtable
+    vtable.materializeRoute = materializeHeld
+    var binding = LogosRuntimeControlBinding(vtable: addr vtable, state: addr rcState)
+    let s = newRouteSet(addr binding).get
+    closing = s
+    held.store(false)
+    let h = s.materialize("route-first", root, diag("{}")).get
+    discard subscribe(h, MeterChangedEvent, addOnEvent).get
+    held.store(true)
+    var delivering: Thread[EventSlot]
+    createThread(delivering, deliverHeld, routeSlot)
+    while inside.load == 0:
+      sleep(1)
+    sleep(20) # the handler is in `materialize_route`, past the set's live test
+    var closer: Thread[RouteSet]
+    createThread(closer, closeHeld, s)
+    check ended.nothingYet
+    held.store(false)
+    joinThread(delivering)
+    joinThread(closer)
+    check calledBack.load == 0
+    check endedAs.load == 0
+    check routeReleases.load == 2 # the handle, and the one its handler added
+    r.dispose()
+
+  test "a handler's refused release of its own handle leaves it to the set":
+    handOut = eventRoute(r)
+    let s = newRouteSet(addr materializeBinding).get
+    closing = s
+    ownHandle = s.materialize("route-own", root, diag("{}")).get
+    discard subscribe(ownHandle, MeterChangedEvent, releaseOwnOnEvent).get
+    deliverTo(routeSlot)
+    check calledBack.load == int32(ord(ecNotReady))
+    check routeReleases.load == 0
+    check s.close().isOk
+    check routeReleases.load == 1
+    r.dispose()

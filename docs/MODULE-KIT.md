@@ -265,12 +265,19 @@ The same file serves plain and confined modules.
   So does `release` from a call's own completion. `close(set)` is refused the same way, with nothing
   released, from a callback of anything the set holds. Other threads wait their turn. Two threads
   unsubscribing one subscription: the second is refused.
+- **One release for each handle and call.** It waits for what other threads have begun: the handle's
+  operations and handlers, the call's `submit`, `cancel` and completion. A second release of the same
+  one is refused and does not wait: what its handler uses is yours again only when the first returned.
+- **`close(set)`** waits for everything the set holds, for a release of one of its items on another thread
+  too, and releases what a handler or completion adds meanwhile. New operations on the set but `adopt` are
+  refused from then on. Your own threads must be out of the set's operations before you close it.
 - **An `unsubscribe` that fails** changes nothing: the subscription is still yours, its events go on
   reaching your handler, in confined mode those that arrived during the call too, and you may ask again.
 - **Confined mode.** Pass the kit's dispatcher (`newRouteSet(services)` does): every handler, end
   callback and completion then runs on the module thread, never on the delivering thread. At most 1024
   events wait for your handlers at once (`setDeliveryBound` lowers it). A delivery that finds the queue
   full ends its subscription, and `onEnd(MODULE_ERROR)` follows the events already queued (G339).
+  Use the set, its handles and its calls on the module thread only.
 - A marked response (`_sensitive`) is erased once `onDone` returns: copy what you keep.
 
 ## 7. Where the module runs
