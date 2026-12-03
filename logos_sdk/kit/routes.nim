@@ -274,6 +274,20 @@ proc release*(s: RouteSet, c: PreparedCall): Result[void, InvocationFailure] =
       deallocShared(n)
   r
 
+proc insideItem(s: RouteSet): bool =
+  ## Whether a callback of something the set holds runs on this thread.
+  acquire(s.lock)
+  var n = s.held
+  while n != nil and not result:
+    result =
+      case n.kind
+      of hkHandle:
+        insideCallbackOf(n.handle)
+      of hkCall:
+        insideCompletionOf(n.call)
+    n = n.next
+  release(s.lock)
+
 proc close*(s: RouteSet, initFailed = false): Result[void, InvocationFailure] =
   ## Releases everything the set still holds: prepared calls first (each waits
   ## for a running completion), then route handles (each waits for its
@@ -282,6 +296,12 @@ proc close*(s: RouteSet, initFailed = false): Result[void, InvocationFailure] =
   ## before `_MODULE_init` returns a failure, when the binding's end
   ## registration is kept (l.1954). Every item is released; the first failure is
   ## returned. `s` is not used again.
+  ##
+  ## Refused NOT_READY where an item could not be released: from a handler or
+  ## end callback of a handle the set holds (l.1485), from the completion of a
+  ## call it holds (l.2043), and from a handler or the end callback of its
+  ## Runtime Control subscriptions. Nothing is released then, and `s` stays
+  ## usable: `close` it again from outside.
   if s.isNil:
     return ok()
   acquire(setsLock)
@@ -295,6 +315,17 @@ proc close*(s: RouteSet, initFailed = false): Result[void, InvocationFailure] =
       failure(
         ecNotReady,
         "a Runtime Control operation from the binding's subscription-end callback (INTERFACE l.1480)",
+      )
+    )
+  if insideHandlerOf(s.events):
+    release(setsLock)
+    return err(refusedInHandler())
+  if s.insideItem:
+    release(setsLock)
+    return err(
+      failure(
+        ecNotReady,
+        "closing a route set from a callback of a handle or call it holds (INTERFACE l.1485, l.2043)",
       )
     )
   discard liveSets.remove(s)

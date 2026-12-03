@@ -250,13 +250,21 @@ The same file serves plain and confined modules.
   timeoutMs)` prepares a Runtime Control method's call through the set's binding the same way: the set
   holds it, and `onDone` gets the decoded response where a route's completion would run (G464).
 - **Events.** `subscribe(route, <Event>, onEvent, onEnd, onInvalid, user)` delivers each event decoded
-  and checked; one that does not decode goes to `onInvalid`. A subscription the Runtime ends reaches
-  `onEnd` with NOT_AUTHORISED (an authority withdrew it) or MODULE_ERROR, after the events already
-  delivered. A route's own end reaches the handle's `onRouteEnd` alone. `subscribe(set, eventId, …)`
-  takes Runtime Control events.
+  and checked. A subscription the Runtime ends reaches `onEnd` with NOT_AUTHORISED (an authority
+  withdrew it) or MODULE_ERROR, after the events already delivered. A route's own end reaches the
+  handle's `onRouteEnd` alone. `subscribe(set, eventId, …)` takes Runtime Control events.
+- **An event that does not decode** goes to `onInvalid`, and the subscription goes on. With no
+  `onInvalid` it ends the subscription, so that no event is lost in silence: no later handler begins,
+  what waits behind it is dropped, a line on standard error names the event, and `onEnd` gets
+  MODULE_ERROR. The Runtime checks events before it delivers them, so the cause is usually a binding
+  generated from another contract, and subscribing again gives the same end. Outside confined mode the
+  ended subscription stays with the Runtime until you unsubscribe it, or close or release what holds it.
+  Do that after `onEnd` has returned, since inside it `unsubscribe` answers NOT_READY.
 - **The handler rule** (INTERFACE l.1934-1940). Inside a handler or end callback of a handle, the same
   thread's operations on that handle answer NOT_READY, except the running handler unsubscribing itself.
-  So does `release` from a call's own completion. Other threads wait their turn.
+  So does `release` from a call's own completion. `close(set)` is refused the same way, with nothing
+  released, from a callback of anything the set holds. Other threads wait their turn. Two threads
+  unsubscribing one subscription: the second is refused.
 - **Confined mode.** Pass the kit's dispatcher (`newRouteSet(services)` does): every handler, end
   callback and completion then runs on the module thread, never on the delivering thread. At most 1024
   events wait for your handlers at once (`setDeliveryBound` lowers it). A delivery that finds the queue
