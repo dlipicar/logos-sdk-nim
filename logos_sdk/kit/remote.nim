@@ -45,8 +45,8 @@
 ##   instance's own binding, which is borrowed and never released (l.3899).
 ##   Nor does it offer `connect_remote`, which a remote binding refuses
 ##   (l.3873).
-## - **A synchronous call a stop leaves running** is failed by the Runtime at
-##   the instance's stop deadline (DECISIONS G575). So the wait before
+## - **A synchronous call a stop leaves running** is failed by the Runtime
+##   shortly before the instance's stop deadline (DECISIONS G575). So the wait before
 ##   `_MODULE_destroy` never depends on a remote Runtime past it.
 ##
 ## Operations on one binding may run concurrently, from any thread. A release
