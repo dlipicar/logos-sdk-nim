@@ -28,14 +28,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [bladerunner-linux, ubuntu-24.04-arm, bladerunner-macos]
         group: [orc-spec, refc, orc-release, asan, tsan, msan]
         exclude:
-          - os: macos-latest
+          - os: bladerunner-macos
             group: asan
-          - os: macos-latest
+          - os: bladerunner-macos
             group: tsan
-          - os: macos-latest
+          - os: bladerunner-macos
             group: msan
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ contains(fromJSON('["asan", "tsan", "msan"]'), matrix.group) && 150 || 90 }}
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [bladerunner-linux, bladerunner-macos]
         task: [test, test_refc]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
