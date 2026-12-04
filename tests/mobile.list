@@ -8,6 +8,7 @@ android,ios test_kit run
 android,ios test_kit_confined run
 android,ios test_kit_dylib skip builds its module libraries with the host's nim, when it starts
 android,ios test_kit_remote run
+android,ios test_kit_static_table skip a desktop check of M2.1, which has no phone part: it reads the kits' linker lists at their build-time paths
 android,ios test_logos_names run
 android,ios test_module_kit_guide skip runs the guide's command lines, lcn-gen and nim, on the host
 android,ios test_nimgen run
