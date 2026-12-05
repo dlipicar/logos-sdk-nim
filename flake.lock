@@ -31,11 +31,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796365387,
-        "narHash": "sha256-5bYEBWdh/YGq2GCRGk+XBFbHAGyoBFmn+YHcFvn00MM=",
+        "lastModified": 1796429571,
+        "narHash": "sha256-nv2/TonxwpSFl+4bMnHQbkpgDwLsYs1zNzG3EGGxc1c=",
         "owner": "logos-co",
         "repo": "logos-sdk-common",
-        "rev": "d9a149b1c8732fb10998eeec620f875572342c1b",
+        "rev": "e701e580de3b497ed4d1d22a11bc7292c000124c",
         "type": "github"
       },
       "original": {
